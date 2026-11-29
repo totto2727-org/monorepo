@@ -1,15 +1,11 @@
 name: Check MoonBit
-description: Check the MoonBit workspace and optionally run its required root lint.mbtx.
+description: Check the MoonBit workspace and run lint.mbtx from the repository root.
 
 inputs:
   dev-shell:
     description: Nix devShell attribute to load.
     required: false
     default: default
-  run-lint:
-    description: Run lint.mbtx from the repository root with the tracked MoonBit source files.
-    required: false
-    default: 'false'
 
 runs:
   using: composite
@@ -24,18 +20,10 @@ runs:
         moon check --deny-warn
         moon build
         moon test
-    - name: Lint tracked MoonBit files
-      if: ${{ inputs.run-lint == 'true' }}
+    - name: Lint MoonBit workspace
       shell: bash
       env:
         NIX_DEV_SHELL: ${{ inputs.dev-shell }}
       run: |
         eval "$(nix print-dev-env "$GITHUB_WORKSPACE#$NIX_DEV_SHELL")"
-        git ls-files -z -- '*.mbt' '*.mbtx' | {
-          files=()
-          while IFS= read -r -d '' file; do
-            [[ "$file" != -* ]] || file="./$file"
-            files+=("$file")
-          done
-          moon run lint.mbtx -- "${files[@]}"
-        }
+        moon run lint.mbtx
