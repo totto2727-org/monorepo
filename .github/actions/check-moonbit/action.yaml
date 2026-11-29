@@ -24,6 +24,7 @@ runs:
           git ls-files -z -- '*.mbt' '*.mbtx' | {
             files=()
             while IFS= read -r -d '' file; do
+              [[ "$file" != -* ]] || file="./$file"
               files+=("$file")
             done
             if (( ${#files[@]} > 0 )); then
