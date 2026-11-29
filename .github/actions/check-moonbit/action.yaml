@@ -1,5 +1,5 @@
 name: Check MoonBit
-description: Check the MoonBit workspace with the Nix-managed toolchain.
+description: Check the MoonBit workspace and run its root lint.mbtx if present.
 
 inputs:
   dev-shell:
@@ -20,3 +20,14 @@ runs:
         moon check --deny-warn
         moon build
         moon test
+        if [[ -f lint.mbtx ]]; then
+          git ls-files -z -- '*.mbt' '*.mbtx' | {
+            files=()
+            while IFS= read -r -d '' file; do
+              files+=("$file")
+            done
+            if (( ${#files[@]} > 0 )); then
+              moon run lint.mbtx -- "${files[@]}"
+            fi
+          }
+        fi
