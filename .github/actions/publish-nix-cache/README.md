@@ -8,7 +8,7 @@ Install Nix and check out the target repository before calling this action.
 ## Usage
 
 ```yaml
-- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+- uses: actions/checkout@v7.0.1
 - uses: totto2727-org/monorepo/.github/actions/setup-nix@<commit-sha>
   with:
     prepare-dev-shell: 'false'
