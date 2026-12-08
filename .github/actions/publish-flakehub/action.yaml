@@ -5,7 +5,7 @@ runs:
   using: composite
   steps:
     - name: Publish root flake
-      uses: DeterminateSystems/flakehub-push@abcff4fb351e63f852f5fb2b9af0ae4e69de07d4 # main
+      uses: DeterminateSystems/flakehub-push@e001ee821cdb763ef120c01f1048bfb2f938bb9c # v7
       with:
         name: ${{ github.repository }}
         rolling: true
