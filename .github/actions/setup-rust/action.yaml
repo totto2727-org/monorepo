@@ -1,0 +1,130 @@
+name: Setup Rust
+description: Install the Rust toolchain with rustup and configure Cargo build caching.
+
+inputs:
+  toolchain:
+    description: |
+      Rust toolchain specification (for example `stable`, `nightly`, or `1.88.0`).
+      When empty, reads `toolchain.channel` from `toolchain-file` or from
+      `rust-toolchain.toml` / `rust-toolchain` in the repository root, falling back to `stable`.
+    required: false
+    default: ''
+  components:
+    description: |
+      Comma-separated list of rustup components to install (for example `clippy, rustfmt`).
+      When empty, inherits `toolchain.components` from the resolved toolchain file if present.
+    required: false
+    default: ''
+  targets:
+    description: |
+      Comma-separated list of target triples to install (for example `wasm32-unknown-unknown`).
+      When empty, inherits `toolchain.targets` from the resolved toolchain file if present.
+    required: false
+    default: ''
+  toolchain-file:
+    description: |
+      Optional path to a `rust-toolchain.toml` (or legacy `rust-toolchain`) file to read
+      default `toolchain`, `components`, and `targets` from.
+    required: false
+    default: ''
+  cache:
+    description: Enable Rust build caching via Swatinem/rust-cache. Must be 'true' or 'false'.
+    required: false
+    default: 'true'
+  workspaces:
+    description: |
+      Paths to Cargo workspaces and optional target directories, separated by newlines
+      (for example `rust` and `unkernel`, or `rust -> rust/target`).
+      Leave empty for a single workspace at the repository root.
+    required: false
+    default: ''
+  prefix-key:
+    description: Prefix cache key for Swatinem/rust-cache. Change to invalidate caches manually.
+    required: false
+    default: v0-rust
+  shared-key:
+    description: Cache key shared across jobs instead of the automatic job-based key.
+    required: false
+    default: ''
+  key:
+    description: Additional cache key appended to the automatic job-based cache key.
+    required: false
+    default: ''
+  cache-on-failure:
+    description: Save the Rust cache even when the job fails. Must be 'true' or 'false'.
+    required: false
+    default: 'false'
+  cache-targets:
+    description: Cache workspace target directories. Set to 'false' to cache only Cargo registry and git.
+    required: false
+    default: 'true'
+  cache-all-crates:
+    description: Cache all crates instead of only dependency crates.
+    required: false
+    default: 'false'
+  cache-workspace-crates:
+    description: Cache workspace crates in addition to dependency crates.
+    required: false
+    default: 'false'
+  cache-directories:
+    description: Additional non-workspace directories to cache, separated by newlines.
+    required: false
+    default: ''
+  save-if:
+    description: Whether to save the cache on post-step. Set to 'false' for restore-only jobs.
+    required: false
+    default: 'true'
+
+outputs:
+  toolchain:
+    description: Resolved rustup toolchain name.
+    value: ${{ steps.toolchain.outputs.name }}
+  cachekey:
+    description: Short hash of the rustc version from dtolnay/rust-toolchain.
+    value: ${{ steps.toolchain.outputs.cachekey }}
+  cache-hit:
+    description: Whether Swatinem/rust-cache restored an exact cache match.
+    value: ${{ steps.cache.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    - id: resolve
+      name: Resolve Rust toolchain settings
+      shell: bash
+      env:
+        INPUT_TOOLCHAIN: ${{ inputs.toolchain }}
+        INPUT_COMPONENTS: ${{ inputs.components }}
+        INPUT_TARGETS: ${{ inputs.targets }}
+        INPUT_TOOLCHAIN_FILE: ${{ inputs.toolchain-file }}
+        INPUT_CACHE: ${{ inputs.cache }}
+        INPUT_CACHE_ON_FAILURE: ${{ inputs.cache-on-failure }}
+        INPUT_CACHE_TARGETS: ${{ inputs.cache-targets }}
+        INPUT_CACHE_ALL_CRATES: ${{ inputs.cache-all-crates }}
+        INPUT_CACHE_WORKSPACE_CRATES: ${{ inputs.cache-workspace-crates }}
+        INPUT_SAVE_IF: ${{ inputs.save-if }}
+      run: python3 "$GITHUB_ACTION_PATH/resolve-toolchain.py"
+
+    - id: toolchain
+      name: Set up Rust toolchain
+      uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+      with:
+        toolchain: ${{ steps.resolve.outputs.toolchain }}
+        components: ${{ steps.resolve.outputs.components }}
+        targets: ${{ steps.resolve.outputs.targets }}
+
+    - id: cache
+      name: Restore and save Rust cache
+      if: ${{ inputs.cache == 'true' }}
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        workspaces: ${{ inputs.workspaces }}
+        prefix-key: ${{ inputs.prefix-key }}
+        shared-key: ${{ inputs.shared-key }}
+        key: ${{ inputs.key }}
+        cache-on-failure: ${{ inputs.cache-on-failure }}
+        cache-targets: ${{ inputs.cache-targets }}
+        cache-all-crates: ${{ inputs.cache-all-crates }}
+        cache-workspace-crates: ${{ inputs.cache-workspace-crates }}
+        cache-directories: ${{ inputs.cache-directories }}
+        save-if: ${{ inputs.save-if }}

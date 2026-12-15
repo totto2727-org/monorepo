@@ -1,0 +1,83 @@
+name: Test setup-rust
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/actions/setup-rust/**'
+      - '.github/workflows/test-setup-rust.yaml'
+  pull_request:
+    paths:
+      - '.github/actions/setup-rust/**'
+      - '.github/workflows/test-setup-rust.yaml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Run resolve-toolchain unit tests
+        shell: bash
+        run: python3 .github/actions/setup-rust/test_resolve_toolchain.py -v
+
+      - name: Prepare temporary multi-workspace fixture
+        shell: bash
+        run: |
+          mkdir -p .tmp-rust-fixture/crate-a/src .tmp-rust-fixture/crate-b/src
+          cat <<'EOF' > .tmp-rust-fixture/crate-b/rust-toolchain.toml
+          [toolchain]
+          channel = "stable"
+          components = ["clippy", "rustfmt"]
+          profile = "minimal"
+          EOF
+          for crate in crate-a crate-b; do
+            cat <<EOF > ".tmp-rust-fixture/$crate/Cargo.toml"
+          [package]
+          name = "$crate"
+          version = "0.1.0"
+          edition = "2021"
+          EOF
+            cat <<'EOF' > ".tmp-rust-fixture/$crate/src/lib.rs"
+          pub fn ok() -> bool {
+              true
+          }
+          EOF
+          done
+
+      - id: setup-rust
+        uses: $/.github/actions/setup-rust
+        with:
+          toolchain-file: .tmp-rust-fixture/crate-b/rust-toolchain.toml
+          workspaces: |
+            .tmp-rust-fixture/crate-a
+            .tmp-rust-fixture/crate-b
+          shared-key: setup-rust-smoke-test
+
+      - name: Verify toolchain, components, and multi-workspace build
+        shell: bash
+        env:
+          RESOLVED_TOOLCHAIN: ${{ steps.setup-rust.outputs.toolchain }}
+          RESOLVED_CACHEKEY: ${{ steps.setup-rust.outputs.cachekey }}
+        run: |
+          test -n "$RESOLVED_TOOLCHAIN"
+          test -n "$RESOLVED_CACHEKEY"
+          rustc --version
+          cargo --version
+          cargo clippy --version
+          cargo fmt --version
+          for crate in crate-a crate-b; do
+            cargo check --manifest-path ".tmp-rust-fixture/$crate/Cargo.toml"
+            cargo clippy --manifest-path ".tmp-rust-fixture/$crate/Cargo.toml" -- -D warnings
+            cargo fmt --manifest-path ".tmp-rust-fixture/$crate/Cargo.toml" -- --check
+          done
