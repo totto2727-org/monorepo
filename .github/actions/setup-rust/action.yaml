@@ -103,7 +103,80 @@ runs:
         INPUT_CACHE_ALL_CRATES: ${{ inputs.cache-all-crates }}
         INPUT_CACHE_WORKSPACE_CRATES: ${{ inputs.cache-workspace-crates }}
         INPUT_SAVE_IF: ${{ inputs.save-if }}
-      run: python3 "$GITHUB_ACTION_PATH/resolve-toolchain.py"
+      run: |
+        python3 - <<'PY'
+        import os, sys, tomllib
+        from pathlib import Path
+
+        def fail(msg):
+            print(f"::error::{msg}", file=sys.stderr)
+            sys.exit(1)
+
+        def single_line(name, value):
+            if "\n" in value or "\r" in value:
+                fail(f"{name} must not contain line breaks")
+            return value
+
+        for key in (
+            "INPUT_CACHE",
+            "INPUT_CACHE_ON_FAILURE",
+            "INPUT_CACHE_TARGETS",
+            "INPUT_CACHE_ALL_CRATES",
+            "INPUT_CACHE_WORKSPACE_CRATES",
+            "INPUT_SAVE_IF",
+        ):
+            if os.environ.get(key, "").strip() not in ("true", "false"):
+                name = key.removeprefix("INPUT_").lower().replace("_", "-")
+                fail(f"The {name} input must be 'true' or 'false'.")
+
+        toolchain = single_line("toolchain", os.environ.get("INPUT_TOOLCHAIN", "").strip())
+        components = single_line("components", os.environ.get("INPUT_COMPONENTS", "").strip())
+        targets = single_line("targets", os.environ.get("INPUT_TARGETS", "").strip())
+        toolchain_file = single_line("toolchain-file", os.environ.get("INPUT_TOOLCHAIN_FILE", "").strip())
+
+        candidate = None
+        if toolchain_file:
+            candidate = Path(toolchain_file)
+            if not candidate.is_file():
+                fail(f"toolchain-file not found: {toolchain_file}")
+        elif not toolchain:
+            for name in ("rust-toolchain.toml", "rust-toolchain"):
+                if Path(name).is_file():
+                    candidate = Path(name)
+                    break
+
+        file_channel, file_components, file_targets = "", [], []
+        if candidate is not None:
+            text = candidate.read_text(encoding="utf-8")
+            try:
+                table = tomllib.loads(text).get("toolchain")
+                if not isinstance(table, dict):
+                    fail(f"{candidate}: missing [toolchain] table")
+                raw_channel = table.get("channel")
+                if raw_channel is not None:
+                    if not isinstance(raw_channel, str) or not raw_channel.strip():
+                        fail(f"{candidate}: toolchain.channel must be a non-empty string")
+                    file_channel = single_line("toolchain.channel", raw_channel.strip())
+                for field, dest in (("components", file_components), ("targets", file_targets)):
+                    raw = table.get(field)
+                    if raw is not None:
+                        if not isinstance(raw, list) or not all(isinstance(x, str) and x.strip() for x in raw):
+                            fail(f"{candidate}: toolchain.{field} must be a list of non-empty strings")
+                        dest.extend(single_line(f"toolchain.{field}", x.strip()) for x in raw)
+            except tomllib.TOMLDecodeError as exc:
+                if candidate.name == "rust-toolchain":
+                    lines = [line.strip() for line in text.splitlines() if line.strip() and not line.strip().startswith("#")]
+                    if not lines:
+                        fail(f"{candidate}: toolchain file is empty")
+                    file_channel = single_line("toolchain", lines[0])
+                else:
+                    fail(f"{candidate}: invalid TOML: {exc}")
+
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+            out.write(f"toolchain={toolchain or file_channel or 'stable'}\n")
+            out.write(f"components={components or ','.join(file_components)}\n")
+            out.write(f"targets={targets or ','.join(file_targets)}\n")
+        PY
 
     - id: toolchain
       name: Set up Rust toolchain

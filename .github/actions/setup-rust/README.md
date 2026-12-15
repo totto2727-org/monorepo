@@ -1,7 +1,7 @@
 # Setup Rust
 
 Install a Rust toolchain through `dtolnay/rust-toolchain` and configure Cargo build caching through `Swatinem/rust-cache`.
-The resolver helper uses Python 3.11+ and its standard library (`tomllib`) only.
+GitHub-hosted Linux, macOS, and Windows runners provide Python 3.11+ (`tomllib`) used to read `rust-toolchain.toml`.
 
 ## Usage
 
