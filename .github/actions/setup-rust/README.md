@@ -1,7 +1,6 @@
 # Setup Rust
 
 Install a Rust toolchain through `dtolnay/rust-toolchain` and configure Cargo build caching through `Swatinem/rust-cache`.
-GitHub-hosted Linux, macOS, and Windows runners provide Python 3.11+ (`tomllib`) used to read `rust-toolchain.toml`.
 
 ## Usage
 
@@ -10,9 +9,9 @@ GitHub-hosted Linux, macOS, and Windows runners provide Python 3.11+ (`tomllib`)
 ```yaml
 - uses: actions/checkout@v7.0.1
 - uses: totto2727-org/monorepo/.github/actions/setup-rust@main
+  with:
+    components: clippy, rustfmt
 ```
-
-When `toolchain` is omitted, the action reads `rust-toolchain.toml` (or legacy `rust-toolchain`) in the repository root if present and falls back to `stable`.
 
 ### Multiple Cargo workspaces (for example `rust/` and `unkernel/`)
 
@@ -24,7 +23,7 @@ When `toolchain` is omitted, the action reads `rust-toolchain.toml` (or legacy `
 - uses: totto2727-org/monorepo/.github/actions/setup-typescript@main
 - uses: totto2727-org/monorepo/.github/actions/setup-rust@main
   with:
-    toolchain-file: unkernel/rust-toolchain.toml
+    components: clippy, rustfmt
     workspaces: |
       rust
       unkernel
@@ -32,23 +31,22 @@ When `toolchain` is omitted, the action reads `rust-toolchain.toml` (or legacy `
 
 ## Inputs
 
-| Input                    | Default   | Purpose                                                                                                                                        |
-| ------------------------ | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `toolchain`              | Empty     | Rust toolchain specification (`stable`, `nightly`, `1.88.0`, etc.). Falls back to `toolchain-file`, root `rust-toolchain(.toml)`, or `stable`. |
-| `components`             | Empty     | Comma-separated rustup components (`clippy, rustfmt`). Inherits `toolchain.components` from the resolved toolchain file when empty.            |
-| `targets`                | Empty     | Comma-separated target triples (`wasm32-unknown-unknown`). Inherits `toolchain.targets` from the resolved toolchain file when empty.           |
-| `toolchain-file`         | Empty     | Path to a `rust-toolchain.toml` or `rust-toolchain` file in a subdirectory. Fails if the file does not exist.                                  |
-| `cache`                  | `'true'`  | Enable `Swatinem/rust-cache`. Must be `'true'` or `'false'`.                                                                                   |
-| `workspaces`             | Empty     | Newline-separated Cargo workspace paths (optionally `path -> target_dir`) passed to `Swatinem/rust-cache`.                                     |
-| `prefix-key`             | `v0-rust` | Cache key prefix for manual invalidation.                                                                                                      |
-| `shared-key`             | Empty     | Cache key shared across jobs instead of the automatic job-based key.                                                                           |
-| `key`                    | Empty     | Additional cache key appended to the automatic job-based key.                                                                                  |
-| `cache-on-failure`       | `'false'` | Save the cache even if the job fails. Must be `'true'` or `'false'`.                                                                           |
-| `cache-targets`          | `'true'`  | Cache workspace `target` directories. Set to `'false'` to cache only Cargo registry and git.                                                   |
-| `cache-all-crates`       | `'false'` | Cache all crates instead of only dependency crates.                                                                                            |
-| `cache-workspace-crates` | `'false'` | Cache workspace crates in addition to dependency crates.                                                                                       |
-| `cache-directories`      | Empty     | Additional non-workspace directories to cache, separated by newlines.                                                                          |
-| `save-if`                | `'true'`  | Whether to save the cache on post-step. Set to `'false'` for restore-only jobs.                                                                |
+| Input                    | Default   | Purpose                                                                                           |
+| ------------------------ | --------- | ------------------------------------------------------------------------------------------------- |
+| `toolchain`              | `stable`  | Rust toolchain specification (`stable`, `nightly`, `1.88.0`, etc.).                               |
+| `components`             | Empty     | Comma-separated rustup components (`clippy, rustfmt`).                                            |
+| `targets`                | Empty     | Comma-separated target triples (`wasm32-unknown-unknown`).                                        |
+| `cache`                  | `'true'`  | Enable `Swatinem/rust-cache`.                                                                     |
+| `workspaces`             | Empty     | Newline-separated Cargo workspace paths (optionally `path -> target_dir`) passed to `rust-cache`. |
+| `prefix-key`             | `v0-rust` | Cache key prefix for manual invalidation.                                                         |
+| `shared-key`             | Empty     | Cache key shared across jobs instead of the automatic job-based key.                              |
+| `key`                    | Empty     | Additional cache key appended to the automatic job-based key.                                     |
+| `cache-on-failure`       | `'false'` | Save the cache even if the job fails.                                                             |
+| `cache-targets`          | `'true'`  | Cache workspace `target` directories. Set to `'false'` to cache only Cargo registry and git.      |
+| `cache-all-crates`       | `'false'` | Cache all crates instead of only dependency crates.                                               |
+| `cache-workspace-crates` | `'false'` | Cache workspace crates in addition to dependency crates.                                          |
+| `cache-directories`      | Empty     | Additional non-workspace directories to cache, separated by newlines.                             |
+| `save-if`                | `'true'`  | Whether to save the cache on post-step. Set to `'false'` for restore-only jobs.                   |
 
 ## Outputs
 
