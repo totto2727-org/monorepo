@@ -1,0 +1,14 @@
+name: Setup FSL
+description: Install fslc and fslc-lsp with the official FSL installer script and add them to PATH.
+
+runs:
+  using: composite
+  steps:
+    - name: Install FSL
+      shell: bash
+      run: |
+        set -euo pipefail
+        export FSL_BIN_DIR="$HOME/.local/bin"
+        curl -fsSL https://gitlab.com/fsl-lang/fsl/-/raw/main/install.sh | bash -s -- --no-skill
+        echo "$FSL_BIN_DIR" >> "$GITHUB_PATH"
+        "$FSL_BIN_DIR/fslc" --version

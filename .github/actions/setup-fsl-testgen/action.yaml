@@ -1,0 +1,26 @@
+name: Setup fsl-testgen
+description: Install fsl-testgen from ymm-oss/fsl-testgen with Cargo and add it to PATH.
+
+inputs:
+  rev:
+    description: Optional Git revision (commit SHA, tag, or branch) in ymm-oss/fsl-testgen.
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Install fsl-testgen
+      shell: bash
+      env:
+        FSL_TESTGEN_REV: ${{ inputs.rev }}
+      run: |
+        set -euo pipefail
+        args=(--git https://github.com/ymm-oss/fsl-testgen --locked)
+        if [ -n "$FSL_TESTGEN_REV" ]; then
+          args+=(--rev "$FSL_TESTGEN_REV")
+        fi
+        cargo install "${args[@]}" fsl-testgen
+        cargo_bin="${CARGO_HOME:-$HOME/.cargo}/bin"
+        echo "$cargo_bin" >> "$GITHUB_PATH"
+        "$cargo_bin/fsl-testgen" --version

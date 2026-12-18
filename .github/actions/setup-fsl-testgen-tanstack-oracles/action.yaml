@@ -1,0 +1,20 @@
+name: Setup fsl-testgen-target-tanstack-oracles
+description: Install @totto2727/fsl-testgen-target-tanstack-oracles globally with Vite+.
+
+inputs:
+  version:
+    description: Package version or dist-tag to install (for example `0.1.0` or `latest`).
+    required: false
+    default: latest
+
+runs:
+  using: composite
+  steps:
+    - name: Install fsl-testgen-target-tanstack-oracles
+      shell: bash
+      env:
+        TARGET_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        vp install -g --ignore-scripts "@totto2727/fsl-testgen-target-tanstack-oracles@${TARGET_VERSION}"
+        fsl-testgen-target-tanstack-oracles --version
