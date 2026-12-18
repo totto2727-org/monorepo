@@ -1,0 +1,137 @@
+name: Setup fsl-testgen-target-tanstack-oracles
+description: Install the @totto2727/fsl-testgen-target-tanstack-oracles CLI into an isolated prefix and add it to PATH.
+
+inputs:
+  version:
+    description: npm version or dist-tag of the target package (for example `0.1.0` or `latest`).
+    required: false
+    default: latest
+  package:
+    description: npm package name providing the `fsl-testgen-target-tanstack-oracles` executable.
+    required: false
+    default: '@totto2727/fsl-testgen-target-tanstack-oracles'
+  registry:
+    description: npm registry URL used to resolve and install the package.
+    required: false
+    default: https://registry.npmjs.org/
+  cache:
+    description: Cache the installed package prefix with actions/cache.
+    required: false
+    default: 'true'
+  prefix-key:
+    description: Prefix cache key for actions/cache. Change to invalidate caches manually.
+    required: false
+    default: v0-fsl-testgen-tanstack-oracles
+
+outputs:
+  version:
+    description: Resolved exact npm package version installed.
+    value: ${{ steps.resolve.outputs.version }}
+  bin-dir:
+    description: Directory containing `fsl-testgen-target-tanstack-oracles`.
+    value: ${{ steps.resolve.outputs.bin-dir }}
+  cache-hit:
+    description: Whether actions/cache restored an exact cache match.
+    value: ${{ steps.cache.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    - id: resolve
+      name: Resolve package version and installation paths
+      shell: bash
+      env:
+        TARGET_PACKAGE: ${{ inputs.package }}
+        TARGET_VERSION: ${{ inputs.version }}
+        TARGET_REGISTRY: ${{ inputs.registry }}
+        TARGET_CACHE: ${{ inputs.cache }}
+      run: |
+        set -euo pipefail
+
+        case "$TARGET_CACHE" in
+          true|false) ;;
+          *)
+            echo "::error::The cache input must be 'true' or 'false'."
+            exit 1
+            ;;
+        esac
+
+        if [ -z "$TARGET_PACKAGE" ] || [ -z "$TARGET_VERSION" ] || [ -z "$TARGET_REGISTRY" ]; then
+          echo "::error::The package, version, and registry inputs must be non-empty."
+          exit 1
+        fi
+
+        if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
+          echo "::error::Node.js (>= 24) and npm must be on PATH before running setup-fsl-testgen-tanstack-oracles (for example via setup-typescript)."
+          exit 1
+        fi
+
+        node_major=$(node -p "process.versions.node.split('.')[0]")
+        if [ "$node_major" -lt 24 ]; then
+          echo "::error::Node.js >= 24 is required by ${TARGET_PACKAGE}; found $(node --version)."
+          exit 1
+        fi
+
+        if [[ "$TARGET_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then
+          resolved_version="$TARGET_VERSION"
+        else
+          resolved_version=$(npm view --registry "$TARGET_REGISTRY" "${TARGET_PACKAGE}@${TARGET_VERSION}" version)
+          if [ -z "$resolved_version" ]; then
+            echo "::error::Failed to resolve version for ${TARGET_PACKAGE}@${TARGET_VERSION} from ${TARGET_REGISTRY}."
+            exit 1
+          fi
+        fi
+
+        install_root="$HOME/.local/share/fsl-testgen-target-tanstack-oracles/$resolved_version"
+        bin_dir="$install_root/node_modules/.bin"
+
+        {
+          echo "version=$resolved_version"
+          echo "install-root=$install_root"
+          echo "bin-dir=$bin_dir"
+        } >> "$GITHUB_OUTPUT"
+
+    - id: cache
+      name: Restore and save target package cache
+      if: ${{ inputs.cache == 'true' }}
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.resolve.outputs.install-root }}
+        key: ${{ inputs.prefix-key }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.resolve.outputs.version }}
+
+    - name: Install fsl-testgen-target-tanstack-oracles
+      if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+      shell: bash
+      env:
+        TARGET_PACKAGE: ${{ inputs.package }}
+        TARGET_VERSION: ${{ steps.resolve.outputs.version }}
+        TARGET_REGISTRY: ${{ inputs.registry }}
+        TARGET_INSTALL_ROOT: ${{ steps.resolve.outputs.install-root }}
+      run: |
+        set -euo pipefail
+
+        mkdir -p "$TARGET_INSTALL_ROOT"
+        npm install \
+          --prefix "$TARGET_INSTALL_ROOT" \
+          --registry "$TARGET_REGISTRY" \
+          --no-audit \
+          --no-fund \
+          --ignore-scripts \
+          --omit=dev \
+          "${TARGET_PACKAGE}@${TARGET_VERSION}"
+
+    - name: Add fsl-testgen-target-tanstack-oracles to PATH and verify
+      shell: bash
+      env:
+        TARGET_BIN_DIR: ${{ steps.resolve.outputs.bin-dir }}
+      run: |
+        set -euo pipefail
+
+        if [ ! -x "$TARGET_BIN_DIR/fsl-testgen-target-tanstack-oracles" ]; then
+          echo "::error::Expected executable fsl-testgen-target-tanstack-oracles in $TARGET_BIN_DIR."
+          exit 1
+        fi
+
+        echo "$TARGET_BIN_DIR" >> "$GITHUB_PATH"
+        PATH="$TARGET_BIN_DIR:$PATH" command -v fsl-testgen-target-tanstack-oracles
+        "$TARGET_BIN_DIR/fsl-testgen-target-tanstack-oracles" --version
