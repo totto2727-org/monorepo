@@ -48,9 +48,9 @@ Runtime provisioning gaps are tracked in [#387](https://github.com/totto2727-org
 CI uses `voidzero-dev/setup-vp` without version or package-manager overrides, then installs dependencies with the shared action's lockfile policy.
 The shared [setup-nix action](.github/actions/setup-nix/README.md) installs Nix and can generate binary-cache settings and a private netrc from action inputs, while preserving the default caches and Magic Nix Cache.
 The shared [setup-rust action](.github/actions/setup-rust/README.md) installs a Rust toolchain through `rustup` and configures Cargo build caching for single or multi-workspace repositories.
-The shared [setup-fsl action](.github/actions/setup-fsl/README.md) installs `fslc` and `fslc-lsp` with the official FSL installer script (`--no-skill`), caches the release payload, and adds the binaries to `GITHUB_PATH`.
-The shared [setup-fsl-testgen action](.github/actions/setup-fsl-testgen/README.md) builds and caches `fsl-testgen` from `ymm-oss/fsl-testgen` with Cargo and adds it to `GITHUB_PATH`.
-The shared [setup-fsl-testgen-tanstack-oracles action](.github/actions/setup-fsl-testgen-tanstack-oracles/README.md) installs `@totto2727/fsl-testgen-target-tanstack-oracles` into an isolated prefix with Vite+ (`vp`), caches it, and adds `fsl-testgen-target-tanstack-oracles` to `GITHUB_PATH`.
+The shared [setup-fsl action](.github/actions/setup-fsl/README.md) installs `fslc` and `fslc-lsp` with the official FSL installer script (`--no-skill`) and adds them to `GITHUB_PATH`.
+The shared [setup-fsl-testgen action](.github/actions/setup-fsl-testgen/README.md) installs `fsl-testgen` from `ymm-oss/fsl-testgen` with Cargo on an already configured Rust toolchain.
+The shared [setup-fsl-testgen-tanstack-oracles action](.github/actions/setup-fsl-testgen-tanstack-oracles/README.md) installs `@totto2727/fsl-testgen-target-tanstack-oracles` globally with Vite+ (`vp`) on an already configured JavaScript toolchain.
 The shared [publish-nix-cache action](.github/actions/publish-nix-cache/README.md) builds a specified Nix target and uploads its closure to the store URL supplied through environment variables.
 
 ## Development Commands
