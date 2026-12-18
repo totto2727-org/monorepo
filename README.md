@@ -50,7 +50,7 @@ The shared [setup-nix action](.github/actions/setup-nix/README.md) installs Nix 
 The shared [setup-rust action](.github/actions/setup-rust/README.md) installs a Rust toolchain through `rustup` and configures Cargo build caching for single or multi-workspace repositories.
 The shared [setup-fsl action](.github/actions/setup-fsl/README.md) installs `fslc` and `fslc-lsp` with the official FSL installer script (`--no-skill`), caches the release payload, and adds the binaries to `GITHUB_PATH`.
 The shared [setup-fsl-testgen action](.github/actions/setup-fsl-testgen/README.md) builds and caches `fsl-testgen` from `ymm-oss/fsl-testgen` with Cargo and adds it to `GITHUB_PATH`.
-The shared [setup-fsl-testgen-tanstack-oracles action](.github/actions/setup-fsl-testgen-tanstack-oracles/README.md) installs `@totto2727/fsl-testgen-target-tanstack-oracles` into an isolated npm prefix, caches it, and adds `fsl-testgen-target-tanstack-oracles` to `GITHUB_PATH`.
+The shared [setup-fsl-testgen-tanstack-oracles action](.github/actions/setup-fsl-testgen-tanstack-oracles/README.md) installs `@totto2727/fsl-testgen-target-tanstack-oracles` into an isolated prefix with Vite+ (`vp`), caches it, and adds `fsl-testgen-target-tanstack-oracles` to `GITHUB_PATH`.
 The shared [publish-nix-cache action](.github/actions/publish-nix-cache/README.md) builds a specified Nix target and uploads its closure to the store URL supplied through environment variables.
 
 ## Development Commands

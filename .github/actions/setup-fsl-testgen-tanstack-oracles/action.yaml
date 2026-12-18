@@ -1,17 +1,17 @@
 name: Setup fsl-testgen-target-tanstack-oracles
-description: Install the @totto2727/fsl-testgen-target-tanstack-oracles CLI into an isolated prefix and add it to PATH.
+description: Install the @totto2727/fsl-testgen-target-tanstack-oracles CLI into an isolated prefix with Vite+ and add it to PATH.
 
 inputs:
   version:
-    description: npm version or dist-tag of the target package (for example `0.1.0` or `latest`).
+    description: Package version or dist-tag of the target package (for example `0.1.0` or `latest`).
     required: false
     default: latest
   package:
-    description: npm package name providing the `fsl-testgen-target-tanstack-oracles` executable.
+    description: Registry package name providing the `fsl-testgen-target-tanstack-oracles` executable.
     required: false
     default: '@totto2727/fsl-testgen-target-tanstack-oracles'
   registry:
-    description: npm registry URL used to resolve and install the package.
+    description: Package registry URL used to resolve and install the package.
     required: false
     default: https://registry.npmjs.org/
   cache:
@@ -25,7 +25,7 @@ inputs:
 
 outputs:
   version:
-    description: Resolved exact npm package version installed.
+    description: Resolved exact package version installed.
     value: ${{ steps.resolve.outputs.version }}
   bin-dir:
     description: Directory containing `fsl-testgen-target-tanstack-oracles`.
@@ -37,6 +37,11 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Set up Vite+
+      uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+      with:
+        run-install: false
+
     - id: resolve
       name: Resolve package version and installation paths
       shell: bash
@@ -61,11 +66,6 @@ runs:
           exit 1
         fi
 
-        if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
-          echo "::error::Node.js (>= 24) and npm must be on PATH before running setup-fsl-testgen-tanstack-oracles (for example via setup-typescript)."
-          exit 1
-        fi
-
         node_major=$(node -p "process.versions.node.split('.')[0]")
         if [ "$node_major" -lt 24 ]; then
           echo "::error::Node.js >= 24 is required by ${TARGET_PACKAGE}; found $(node --version)."
@@ -75,7 +75,7 @@ runs:
         if [[ "$TARGET_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then
           resolved_version="$TARGET_VERSION"
         else
-          resolved_version=$(npm view --registry "$TARGET_REGISTRY" "${TARGET_PACKAGE}@${TARGET_VERSION}" version)
+          resolved_version=$(vp info "${TARGET_PACKAGE}@${TARGET_VERSION}" version -- --registry "$TARGET_REGISTRY")
           if [ -z "$resolved_version" ]; then
             echo "::error::Failed to resolve version for ${TARGET_PACKAGE}@${TARGET_VERSION} from ${TARGET_REGISTRY}."
             exit 1
@@ -111,14 +111,13 @@ runs:
         set -euo pipefail
 
         mkdir -p "$TARGET_INSTALL_ROOT"
-        npm install \
-          --prefix "$TARGET_INSTALL_ROOT" \
-          --registry "$TARGET_REGISTRY" \
-          --no-audit \
-          --no-fund \
+        printf '{"name":"fsl-testgen-target-tanstack-oracles-prefix","private":true}\n' \
+          > "$TARGET_INSTALL_ROOT/package.json"
+        vp -C "$TARGET_INSTALL_ROOT" add \
           --ignore-scripts \
-          --omit=dev \
-          "${TARGET_PACKAGE}@${TARGET_VERSION}"
+          --no-lockfile \
+          "${TARGET_PACKAGE}@${TARGET_VERSION}" \
+          -- --registry "$TARGET_REGISTRY"
 
     - name: Add fsl-testgen-target-tanstack-oracles to PATH and verify
       shell: bash
