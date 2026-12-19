@@ -1,0 +1,220 @@
+// Formal specification of cross-app authentication and Better Auth stateless JWE sessions.
+// Mirrors the current implementation across:
+// - js/app/feed-platform-web/app/app.tsx (GET /app/login, GET /api/v1/auth-callback, POST /app/logout, /app/*)
+// - js/app/feed-platform-web/app/feature/auth/{better-auth,middleware}.ts (genericOAuth + JWE cookieCache)
+// - js/app/identity-provider/app/app.tsx (GET /login, GET /login/select-account, GET /login/callback, /app/*)
+// - js/app/feed-platform-backend/src/worker/bff/worker.ts & src/feature/auth/{better-auth,middleware}.ts (/api/v1/me)
+
+@requirement("REQ-AUTH-000", "Cross-app OAuth 2.1 login, return-to preservation, Better Auth stateless JWE session sharing, and logout")
+spec CrossAppAuthSession {
+  enum SessionState {
+    NoSession, ActiveSession, ExpiredSession
+  }
+
+  enum ReturnTo {
+    NoReturnTo, ProtectedPath, OAuthAuthorize, IdpAccountPath
+  }
+
+  enum OAuthState {
+    NoOAuth, AuthorizeRequested, CodeIssued
+  }
+
+  enum Outcome {
+    Idle,
+    RedirectToWebLogin,
+    RedirectToIdpAuthorize,
+    RedirectToIdpLogin,
+    WebCallbackComplete,
+    Dashboard200,
+    BackendMe200,
+    BackendMe401,
+    LoggedOut,
+    ProviderError502
+  }
+
+  state {
+    web_session: SessionState,
+    idp_session: SessionState,
+    secret_aligned: Bool,
+    web_return_to: ReturnTo,
+    idp_return_to: ReturnTo,
+    oauth_pending: OAuthState,
+    id_token_verified: Bool,
+    last_outcome: Outcome
+  }
+
+  init {
+    web_session = NoSession
+    idp_session = NoSession
+    secret_aligned = true
+    web_return_to = NoReturnTo
+    idp_return_to = NoReturnTo
+    oauth_pending = NoOAuth
+    id_token_verified = false
+    last_outcome = Idle
+  }
+
+  @requirement("REQ-AUTH-001", "Unauthenticated access to feed-platform-web /app/* stores return_to and redirects to /app/login?preserve_return_to=true")
+  action web_protected_unauthenticated() {
+    requires web_session != ActiveSession
+    web_return_to = ProtectedPath
+    last_outcome = RedirectToWebLogin
+    ensures web_return_to == ProtectedPath and last_outcome == RedirectToWebLogin
+  }
+
+  @requirement("REQ-AUTH-002", "GET /app/login without preserve_return_to=true clears stale return_to before starting genericOAuth")
+  action web_start_login(preserve_return_to: Bool) {
+    requires web_session != ActiveSession
+    web_return_to = if preserve_return_to then web_return_to else NoReturnTo
+    oauth_pending = AuthorizeRequested
+    id_token_verified = false
+    last_outcome = RedirectToIdpAuthorize
+    ensures oauth_pending == AuthorizeRequested and last_outcome == RedirectToIdpAuthorize
+  }
+
+  @requirement("REQ-AUTH-003", "GET /app/login returns 502 if Better Auth signInSocial returns no redirect URL")
+  action web_start_login_provider_error() {
+    requires web_session != ActiveSession
+    oauth_pending = NoOAuth
+    last_outcome = ProviderError502
+    ensures last_outcome == ProviderError502
+  }
+
+  @requirement("REQ-AUTH-004", "IdP /oauth2/authorize redirects unauthenticated users to /login and preserves the authorize URL in identity_provider_login_return_to")
+  action idp_authorize_needs_login() {
+    requires oauth_pending == AuthorizeRequested
+    requires idp_session != ActiveSession
+    idp_return_to = OAuthAuthorize
+    last_outcome = RedirectToIdpLogin
+    ensures idp_return_to == OAuthAuthorize and last_outcome == RedirectToIdpLogin
+  }
+
+  @requirement("REQ-AUTH-005", "Direct IdP /login without preserve_return_to and without OAuth params clears stale idp_return_to")
+  action idp_direct_login_clears_return_to() {
+    requires idp_session != ActiveSession
+    idp_return_to = NoReturnTo
+    last_outcome = RedirectToIdpLogin
+    ensures idp_return_to == NoReturnTo
+  }
+
+  @requirement("REQ-AUTH-006", "Completing Magic Link or Passkey authentication establishes an active IdP session")
+  action idp_complete_login() {
+    requires idp_session != ActiveSession
+    idp_session = ActiveSession
+    last_outcome = Idle
+    ensures idp_session == ActiveSession
+  }
+
+  @requirement("REQ-AUTH-007", "Authenticated IdP /oauth2/authorize issues an authorization code for trusted feed-platform-web")
+  action idp_issue_authorization_code() {
+    requires oauth_pending == AuthorizeRequested
+    requires idp_session == ActiveSession
+    oauth_pending = CodeIssued
+    idp_return_to = NoReturnTo
+    last_outcome = RedirectToIdpAuthorize
+    ensures oauth_pending == CodeIssued and idp_return_to == NoReturnTo
+  }
+
+  @requirement("REQ-AUTH-008", "Better Auth genericOAuth callback verifies ID token, creates stateless JWE session, and /api/v1/auth-callback clears return_to")
+  action web_complete_oauth_callback() {
+    requires oauth_pending == CodeIssued
+    requires idp_session == ActiveSession
+    oauth_pending = NoOAuth
+    id_token_verified = true
+    web_session = ActiveSession
+    web_return_to = NoReturnTo
+    last_outcome = WebCallbackComplete
+    ensures web_session == ActiveSession and web_return_to == NoReturnTo and id_token_verified
+  }
+
+  @requirement("REQ-AUTH-009", "Authenticated web user accesses /app dashboard")
+  action web_access_dashboard() {
+    requires web_session == ActiveSession
+    last_outcome = Dashboard200
+    ensures last_outcome == Dashboard200
+  }
+
+  @requirement("REQ-AUTH-010", "feed-platform-backend /api/v1/me accepts active Better Auth stateless JWE session only when BETTER_AUTH_SECRET matches")
+  action backend_call_me_authorized() {
+    requires web_session == ActiveSession
+    requires secret_aligned
+    last_outcome = BackendMe200
+    ensures last_outcome == BackendMe200
+  }
+
+  @requirement("REQ-AUTH-011", "feed-platform-backend /api/v1/me returns 401 when session is missing, expired, or secret is misaligned")
+  action backend_call_me_unauthorized() {
+    requires web_session != ActiveSession or not secret_aligned
+    last_outcome = BackendMe401
+    ensures last_outcome == BackendMe401
+  }
+
+  @requirement("REQ-AUTH-012", "Stateless JWE cookieCache expires after maxAge (5 minutes)")
+  action web_session_expires() {
+    requires web_session == ActiveSession
+    web_session = ExpiredSession
+    last_outcome = Idle
+    ensures web_session == ExpiredSession
+  }
+
+  @requirement("REQ-AUTH-013", "Secret mismatch between feed-platform-web and feed-platform-backend invalidates backend session verification")
+  action toggle_secret_alignment(aligned: Bool) {
+    requires last_outcome != BackendMe200
+    secret_aligned = aligned
+    ensures secret_aligned == aligned
+  }
+
+  @requirement("REQ-AUTH-014", "POST /app/logout clears the feed-platform-web Better Auth session without clearing the IdP session")
+  action web_logout() {
+    requires web_session != NoSession
+    web_session = NoSession
+    web_return_to = NoReturnTo
+    last_outcome = LoggedOut
+    ensures web_session == NoSession and last_outcome == LoggedOut
+  }
+
+  @requirement("REQ-SEC-001", "Backend /api/v1/me never returns 200 without an active web session and aligned BETTER_AUTH_SECRET")
+  invariant BackendMeRequiresValidAlignedSession {
+    last_outcome == BackendMe200 =>(web_session == ActiveSession and secret_aligned)
+  }
+
+  @requirement("REQ-SEC-002", "Dashboard never renders 200 without an active Better Auth web session")
+  invariant DashboardRequiresActiveWebSession {
+    last_outcome == Dashboard200 => web_session == ActiveSession
+  }
+
+  @requirement("REQ-SEC-003", "Completing /api/v1/auth-callback always consumes and clears the return_to cookie and requires ID-token verification")
+  invariant WebCallbackConsumesReturnToAndVerifiesIdToken {
+    last_outcome == WebCallbackComplete =>(web_return_to == NoReturnTo and id_token_verified and web_session == ActiveSession)
+  }
+
+  @requirement("REQ-SEC-004", "Logout always leaves feed-platform-web with NoSession")
+  invariant LogoutClearsWebSession {
+    last_outcome == LoggedOut => web_session == NoSession
+  }
+
+  @requirement("REQ-SEC-005", "An OAuth authorization code is never issued without an active IdP session")
+  invariant CodeIssuedRequiresActiveIdpSession {
+    oauth_pending == CodeIssued => idp_session == ActiveSession
+  }
+
+  @requirement("REQ-AUTH-009", "Authorized dashboard access is reachable")
+  reachable ReachDashboard200 {
+    last_outcome == Dashboard200
+  }
+
+  @requirement("REQ-AUTH-010", "Authorized backend /api/v1/me call is reachable")
+  reachable ReachBackendMe200 {
+    last_outcome == BackendMe200
+  }
+
+  @requirement("REQ-AUTH-011", "Unauthorized backend /api/v1/me rejection is reachable")
+  reachable ReachBackendMe401 {
+    last_outcome == BackendMe401 and not secret_aligned
+  }
+
+  @requirement("REQ-AUTH-014", "Logout after login is reachable")
+  reachable ReachLoggedOut {
+    last_outcome == LoggedOut
+  }
+}

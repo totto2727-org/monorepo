@@ -1,0 +1,182 @@
+// Formal specification of WebAuthn Passkey registration and authentication in identity-provider.
+// Mirrors the current implementation:
+// - js/app/identity-provider/app/feature/auth/better-auth.ts (passkey plugin)
+// - js/app/identity-provider/app/app.tsx (/app/passkey/register behind requireAuthMiddleware, /login/passkey, /login/callback)
+// - js/app/identity-provider/app/ui/register-passkey.client.tsx (generate-register-options -> credentials.create -> verify-registration)
+// - js/app/identity-provider/app/ui/login-passkey.client.tsx (generate-authenticate-options -> credentials.get -> verify-authentication)
+
+@requirement("REQ-PK-000", "WebAuthn Passkey registration (authenticated-only) and authentication with single-use challenges and /login/callback convergence")
+spec PasskeyAuth {
+  enum ChallengeState {
+    NoChallenge, ActiveChallenge, UsedChallenge
+  }
+
+  enum ReturnTo {
+    NoReturnTo, OAuthAuthorize, IdpAccount
+  }
+
+  enum Outcome {
+    Idle,
+    RedirectToLogin,
+    RegOptionsIssued,
+    RegVerified,
+    RegFailed,
+    AuthOptionsIssued,
+    AuthVerified,
+    AuthFailed,
+    CallbackDone
+  }
+
+  state {
+    idp_session: Bool,
+    credential_registered: Bool,
+    reg_challenge: ChallengeState,
+    auth_challenge: ChallengeState,
+    return_to: ReturnTo,
+    last_outcome: Outcome
+  }
+
+  init {
+    idp_session = false
+    credential_registered = false
+    reg_challenge = NoChallenge
+    auth_challenge = NoChallenge
+    return_to = NoReturnTo
+    last_outcome = Idle
+  }
+
+  @requirement("REQ-PK-001", "Unauthenticated access to /app/passkey/register saves return_to and redirects to /login?preserve_return_to=true")
+  action register_page_unauthenticated() {
+    requires not idp_session
+    return_to = IdpAccount
+    last_outcome = RedirectToLogin
+    ensures return_to == IdpAccount and last_outcome == RedirectToLogin
+  }
+
+  @requirement("REQ-PK-002", "User establishes an initial IdP session (e.g. via Magic Link) before registering a Passkey")
+  action establish_initial_session() {
+    requires not idp_session
+    idp_session = true
+    last_outcome = Idle
+    ensures idp_session
+  }
+
+  @requirement("REQ-PK-003", "Authenticated user requests WebAuthn registration options (/api/v1/auth/passkey/generate-register-options)")
+  action generate_register_options() {
+    requires idp_session
+    reg_challenge = ActiveChallenge
+    last_outcome = RegOptionsIssued
+    ensures reg_challenge == ActiveChallenge and last_outcome == RegOptionsIssued
+  }
+
+  @requirement("REQ-PK-004", "Valid attestation verification consumes the registration challenge, stores the passkey credential, and redirects to /login/callback")
+  action verify_registration_success() {
+    requires idp_session
+    requires reg_challenge == ActiveChallenge
+    reg_challenge = UsedChallenge
+    credential_registered = true
+    last_outcome = RegVerified
+    ensures credential_registered and reg_challenge == UsedChallenge and last_outcome == RegVerified
+  }
+
+  @requirement("REQ-PK-005", "Cancelled or invalid WebAuthn registration fails without storing a credential")
+  action verify_registration_failed() {
+    requires idp_session
+    requires reg_challenge == ActiveChallenge
+    reg_challenge = NoChallenge
+    last_outcome = RegFailed
+    ensures reg_challenge == NoChallenge and last_outcome == RegFailed
+  }
+
+  @requirement("REQ-PK-006", "User signs out of the IdP session while retaining their registered passkey credential")
+  action idp_sign_out() {
+    requires idp_session
+    idp_session = false
+    reg_challenge = NoChallenge
+    auth_challenge = NoChallenge
+    last_outcome = Idle
+    ensures not idp_session
+  }
+
+  @requirement("REQ-PK-007", "Unauthenticated user starts Passkey login with optional OAuth return_to and fetches authentication options")
+  action generate_authenticate_options(target: ReturnTo) {
+    requires not idp_session
+    return_to = target
+    auth_challenge = ActiveChallenge
+    last_outcome = AuthOptionsIssued
+    ensures auth_challenge == ActiveChallenge and last_outcome == AuthOptionsIssued
+  }
+
+  @requirement("REQ-PK-008", "Valid WebAuthn assertion for a registered credential consumes the challenge, creates an IdP session, and redirects to /login/callback")
+  action verify_authentication_success() {
+    requires not idp_session
+    requires credential_registered
+    requires auth_challenge == ActiveChallenge
+    auth_challenge = UsedChallenge
+    idp_session = true
+    last_outcome = AuthVerified
+    ensures idp_session and auth_challenge == UsedChallenge and last_outcome == AuthVerified
+  }
+
+  @requirement("REQ-PK-009", "Cancelled, unregistered, or invalid WebAuthn assertion fails without creating an IdP session")
+  action verify_authentication_failed() {
+    requires not idp_session
+    requires auth_challenge == ActiveChallenge
+    auth_challenge = NoChallenge
+    last_outcome = AuthFailed
+    ensures not idp_session and auth_challenge == NoChallenge and last_outcome == AuthFailed
+  }
+
+  @requirement("REQ-PK-010", "GET /login/callback requires an active IdP session and clears identity_provider_login_return_to")
+  action complete_login_callback() {
+    requires idp_session
+    return_to = NoReturnTo
+    last_outcome = CallbackDone
+    ensures return_to == NoReturnTo and last_outcome == CallbackDone
+  }
+
+  @requirement("REQ-SEC-PK-001", "Passkey registration options and verification strictly require an active IdP session")
+  invariant RegistrationRequiresSession {
+    (last_outcome == RegOptionsIssued or last_outcome == RegVerified) => idp_session
+  }
+
+  @requirement("REQ-SEC-PK-002", "Successful Passkey registration always stores a credential and consumes the challenge")
+  invariant RegistrationStoresCredentialAndConsumesChallenge {
+    last_outcome == RegVerified =>(credential_registered and reg_challenge == UsedChallenge)
+  }
+
+  @requirement("REQ-SEC-PK-003", "Successful Passkey authentication requires a registered credential, consumes the challenge, and establishes an IdP session")
+  invariant AuthRequiresRegisteredCredentialAndConsumesChallenge {
+    last_outcome == AuthVerified =>(credential_registered and idp_session and auth_challenge == UsedChallenge)
+  }
+
+  @requirement("REQ-SEC-PK-004", "Failed Passkey authentication never establishes an IdP session")
+  invariant FailedAuthNeverCreatesSession {
+    last_outcome == AuthFailed => not idp_session
+  }
+
+  @requirement("REQ-SEC-PK-005", "Completing /login/callback always requires an active IdP session and clears return_to")
+  invariant CallbackConsumesReturnToWithSession {
+    last_outcome == CallbackDone =>(idp_session and return_to == NoReturnTo)
+  }
+
+  @requirement("REQ-PK-004", "Passkey registration is reachable")
+  reachable ReachRegistrationSuccess {
+    last_outcome == RegVerified and credential_registered
+  }
+
+  @requirement("REQ-PK-008", "Passkey login after registration and sign-out is reachable")
+  reachable ReachPasskeyLoginSuccess {
+    last_outcome == AuthVerified and idp_session
+  }
+
+  @requirement("REQ-PK-009", "Passkey login failure is reachable")
+  reachable ReachPasskeyLoginFailure {
+    last_outcome == AuthFailed and not idp_session
+  }
+
+  @requirement("REQ-PK-010", "Callback completion after Passkey login is reachable")
+  reachable ReachCallbackDone {
+    last_outcome == CallbackDone and idp_session
+  }
+}
