@@ -8,7 +8,6 @@ node_modules/
 /.agent/skills/
 /.agents/skills/*
 !/.agents/skills/feed-platform-local-runtime/
-!/.agents/skills/remix/
 /skills-lock.json
 .playwright-mcp/
 .playwright-cli/

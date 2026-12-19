@@ -1,13 +1,6 @@
 # feed-platform-web
 
-## Authentication flow reference
+Read `../identity-provider/docs/auth-flow.md` and `specs/auth-session.fsl` before editing auth code.
 
-- See `../identity-provider/docs/auth-flow.md` for the feed login flow, OAuth/OIDC compliance status, and security hardening checklist.
-
-When editing feed auth code, check that document first. The current feed example depends on:
-
-- `app/feature/auth/better-auth.ts` for Better Auth `genericOAuth` and stateless session configuration.
-- `app/feature/auth/middleware.ts` for Better Auth session validation through `auth.api.getSession({ headers })`.
-- `app/feature/api/client.ts` for calls to `feed-platform-backend` using the Better Auth session cookie.
-
-Do not add feed-specific OAuth state, PKCE, nonce, refresh-token, access-token, or JWT verification code unless `docs/auth-flow.md` is updated with a new architecture decision first.
+- Sign-in uses Better Auth `genericOAuth` with `requireIdTokenVerification: true` and stateless JWE session cookies (`app/feature/auth/better-auth.ts`, `app/feature/auth/middleware.ts`), forwarding the session cookie to `feed-platform-backend` (`app/feature/api/client.ts`).
+- Do not add custom OAuth state, PKCE, nonce, refresh-token, access-token, or JWT verification code unless `docs/auth-flow.md` and `specs/auth-session.fsl` are updated first.
