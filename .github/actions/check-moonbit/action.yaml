@@ -1,5 +1,5 @@
 name: Check MoonBit
-description: Check the MoonBit workspace with the Nix-managed toolchain.
+description: Check the MoonBit workspace and run lint.mbtx from the repository root.
 
 inputs:
   dev-shell:
@@ -20,3 +20,10 @@ runs:
         moon check --deny-warn
         moon build
         moon test
+    - name: Lint MoonBit workspace
+      shell: bash
+      env:
+        NIX_DEV_SHELL: ${{ inputs.dev-shell }}
+      run: |
+        eval "$(nix print-dev-env "$GITHUB_WORKSPACE#$NIX_DEV_SHELL")"
+        moon run lint.mbtx
