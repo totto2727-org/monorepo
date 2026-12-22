@@ -109,7 +109,7 @@ const startMockUpstream = async (): Promise<MockServerContext> => {
             'CF-Access-Client-Secret': String(req.headers['cf-access-client-secret'] ?? ''),
             'Content-Length': String(Buffer.byteLength(reflected)),
             'Content-Type': 'text/plain',
-            'Set-Cookie': `leaked=${String(req.headers['cf-access-client-secret'] ?? '')}`,
+            'Set-Cookie': 'session=mock-upstream-cookie',
           })
           res.end(reflected)
           return
