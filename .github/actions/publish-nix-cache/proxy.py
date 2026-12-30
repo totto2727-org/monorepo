@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
 import signal
+import socketserver
 import ssl
 import sys
 import tempfile
@@ -129,6 +130,12 @@ class ProxyServer(ThreadingHTTPServer):
     def __init__(self, server_address: tuple[str, int], config: ProxyConfig) -> None:
         self.config = config
         super().__init__(server_address, ProxyHandler)
+
+    def server_bind(self) -> None:
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = str(host)
+        self.server_port = int(port)
 
 
 class ProxyHandler(BaseHTTPRequestHandler):

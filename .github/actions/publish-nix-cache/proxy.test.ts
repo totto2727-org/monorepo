@@ -536,6 +536,27 @@ describe('publish-nix-cache loopback proxy', () => {
     }
   })
 
+  it('binds ProxyServer without calling socket.getfqdn', () => {
+    const script = [
+      'import importlib.util, socket, ssl, sys',
+      'def fail_getfqdn(*args, **kwargs):',
+      '    raise AssertionError("socket.getfqdn must not be called")',
+      'socket.getfqdn = fail_getfqdn',
+      'spec = importlib.util.spec_from_file_location("proxy_mod", sys.argv[1])',
+      'mod = importlib.util.module_from_spec(spec)',
+      'sys.modules[spec.name] = mod',
+      'spec.loader.exec_module(mod)',
+      'cfg = mod.ProxyConfig(host="example.com", port=443, base_path="", client_id="id", client_secret="sec", ssl_context=ssl.create_default_context())',
+      'srv = mod.ProxyServer(("127.0.0.1", 0), cfg)',
+      'try:',
+      '    assert srv.server_name == "127.0.0.1", srv.server_name',
+      '    assert srv.server_port > 0, srv.server_port',
+      'finally:',
+      '    srv.server_close()',
+    ].join('\n')
+    execFileSync('python3', ['-c', script, PROXY_SCRIPT], { stdio: 'pipe' })
+  })
+
   it('shuts down cleanly on SIGTERM', async () => {
     const ephemeral = await startProxy(
       {
