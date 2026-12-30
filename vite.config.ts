@@ -41,6 +41,13 @@ export default defineConfig({
         },
       },
       {
+        // MDTS document modules and config files are loaded via default export.
+        files: ['**/*.md.ts', '**/mdts*.config.ts'],
+        rules: {
+          'import/no-default-export': 'off',
+        },
+      },
+      {
         files: ['**/*.test.{ts,tsx}', '**/*_test-helper.{ts,tsx}', '**/__tests__/**/*.{ts,tsx}'],
         rules: {
           'no-await-in-loop': 'allow',
