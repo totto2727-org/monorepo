@@ -111,6 +111,6 @@ export default defineConfig({
     '*': 'treefmt',
   },
   test: {
-    dir: 'js/',
+    include: ['js/**/*.{test,spec}.{ts,tsx}', '.github/actions/**/*.test.ts'],
   },
 })

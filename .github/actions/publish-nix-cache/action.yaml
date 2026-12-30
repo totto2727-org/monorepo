@@ -1,10 +1,24 @@
 name: Publish Nix cache
-description: Build a Nix installable and copy its closure to NIX_CACHE_URL.
+description: Build a Nix installable and copy its closure to a Cloudflare Access-protected HTTP binary cache.
 
 inputs:
   installable:
     description: Nix build target, for example .#packages.x86_64-linux.my-tool.
     required: true
+  cache-url:
+    description: HTTPS binary cache URL protected by Cloudflare Access.
+    required: false
+    default: 'https://nix-cache-ci.totto2727.dev'
+  cf-access-client-id:
+    description: Cloudflare Access service token client ID. Pass a GitHub secret.
+    required: true
+  cf-access-client-secret:
+    description: Cloudflare Access service token client secret. Pass a GitHub secret.
+    required: true
+  compression:
+    description: NAR compression method passed to nix copy (for example zstd, xz, none).
+    required: false
+    default: 'zstd'
 
 runs:
   using: composite
@@ -13,13 +27,53 @@ runs:
       shell: bash
       env:
         NIX_INSTALLABLE: ${{ inputs.installable }}
+        NIX_CACHE_URL: ${{ inputs.cache-url }}
+        CF_ACCESS_CLIENT_ID: ${{ inputs.cf-access-client-id }}
+        CF_ACCESS_CLIENT_SECRET: ${{ inputs.cf-access-client-secret }}
+        NIX_CACHE_COMPRESSION: ${{ inputs.compression }}
       run: |
+        set +x
         set -euo pipefail
-        nix build --no-link "$NIX_INSTALLABLE"
-        if [[ -n "${NIX_CACHE_SIGNING_KEY:-}" ]]; then
-          key_file=$(mktemp "$RUNNER_TEMP/nix-cache-key.XXXXXX")
-          trap 'rm -f "$key_file"' EXIT
-          printf '%s' "$NIX_CACHE_SIGNING_KEY" > "$key_file"
-          nix store sign --recursive --key-file "$key_file" "$NIX_INSTALLABLE"
+
+        if [[ ! "$NIX_CACHE_COMPRESSION" =~ ^[A-Za-z0-9._-]+$ ]]; then
+          echo "::error::Invalid compression value." >&2
+          exit 1
         fi
-        nix copy --to "$NIX_CACHE_URL" "$NIX_INSTALLABLE"
+
+        nix build --no-link "$NIX_INSTALLABLE"
+
+        tmp_dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/publish-nix-cache.XXXXXX")
+        ready_file="$tmp_dir/port"
+        proxy_pid=""
+
+        cleanup() {
+          if [[ -n "$proxy_pid" ]]; then
+            kill "$proxy_pid" 2>/dev/null || true
+            wait "$proxy_pid" 2>/dev/null || true
+          fi
+          rm -rf "$tmp_dir"
+        }
+        trap cleanup EXIT
+
+        python3 "$GITHUB_ACTION_PATH/proxy.py" --ready-file "$ready_file" &
+        proxy_pid=$!
+
+        port=""
+        for ((i = 0; i < 100; i++)); do
+          if [[ -s "$ready_file" ]]; then
+            port=$(cat "$ready_file")
+            break
+          fi
+          if ! kill -0 "$proxy_pid" 2>/dev/null; then
+            wait "$proxy_pid"
+            exit 1
+          fi
+          sleep 0.05
+        done
+
+        if [[ -z "$port" ]]; then
+          echo "::error::Timed out waiting for publish-nix-cache proxy to start." >&2
+          exit 1
+        fi
+
+        nix copy --to "http://127.0.0.1:${port}?compression=${NIX_CACHE_COMPRESSION}" "$NIX_INSTALLABLE"

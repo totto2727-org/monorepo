@@ -51,7 +51,7 @@ The shared [setup-rust action](.github/actions/setup-rust/README.md) installs a 
 The shared [setup-fsl action](.github/actions/setup-fsl/README.md) installs `fslc` and `fslc-lsp` with the official FSL installer script (`--no-skill`) and adds them to `GITHUB_PATH`.
 The shared [setup-fsl-testgen action](.github/actions/setup-fsl-testgen/README.md) installs `fsl-testgen` from `ymm-oss/fsl-testgen` with Cargo on an already configured Rust toolchain.
 The shared [setup-fsl-testgen-tanstack-oracles action](.github/actions/setup-fsl-testgen-tanstack-oracles/README.md) installs `@totto2727/fsl-testgen-target-tanstack-oracles` globally with Vite+ (`vp`) on an already configured JavaScript toolchain.
-The shared [publish-nix-cache action](.github/actions/publish-nix-cache/README.md) builds a specified Nix target and uploads its closure to the store URL supplied through environment variables.
+The shared [publish-nix-cache action](.github/actions/publish-nix-cache/README.md) builds a specified Nix target and uploads its closure to a Cloudflare Access-protected HTTPS binary cache through a local loopback proxy.
 
 ## Development Commands
 
