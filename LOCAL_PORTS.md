@@ -1,6 +1,6 @@
 # Local Connected System Ports
 
-This file is the local port registry for systems that are designed to run together during feed-platform development. Keep these defaults unique so `vp run dev`, `wrangler dev`, and local DB servers can run at the same time.
+Single source of truth for local ports during feed-platform development so `vp dev`, `wrangler dev`, and local DB servers can run simultaneously.
 
 | System                              | Command                                                            | Default URL             | Config owner                                                    |
 | ----------------------------------- | ------------------------------------------------------------------ | ----------------------- | --------------------------------------------------------------- |
@@ -15,7 +15,7 @@ This file is the local port registry for systems that are designed to run togeth
 
 ## Cross-Service Expectations
 
-- `identity-provider` accepts `feed-platform-web` and `http://127.0.0.1:8789` as local OAuth audiences.
-- `feed-platform-web` expects IdP at `http://localhost:8787`, backend BFF at `http://localhost:8788`, and its own DB at `http://127.0.0.1:8081`.
-- `feed-platform-backend` expects IdP and JWKS at `http://localhost:8787`.
+- `identity-provider` accepts `feed-platform-web`, `feed-platform-backend`, and `http://127.0.0.1:8789` as local OAuth audiences.
+- `feed-platform-web` expects IdP at `http://localhost:8787`, backend BFF at `http://127.0.0.1:8788`, and its own DB at `http://127.0.0.1:8081`.
+- `feed-platform-backend` shares `BETTER_AUTH_SECRET` and stateless JWE session settings with `feed-platform-web` (`WEB_BASE_URL` = `http://127.0.0.1:8789`).
 - IdP DB and feed-platform-web DB are separate local database boundaries, matching production separation. Do not point both apps at the same `turso dev` process.

@@ -1,0 +1,172 @@
+// Formal specification of Magic Link authentication in identity-provider.
+// Mirrors the current implementation:
+// - js/app/identity-provider/app/feature/auth/better-auth.ts (magicLink plugin: single-use, 10-min default expiry)
+// - js/app/identity-provider/app/ui/login.client.tsx (MagicLinkForm -> POST /api/v1/auth/sign-in/magic-link -> /login/check-email)
+// - js/app/identity-provider/app/app.tsx (GET /login, GET /login/callback, identity_provider_login_return_to cookie)
+
+@requirement("REQ-ML-000", "Single-use, time-bounded Magic Link issuance, email delivery, verification, replay prevention, and callback redirect")
+spec MagicLinkAuth {
+  enum TokenState {
+    NoToken, IssuedValid, Expired, Consumed
+  }
+
+  enum DeliveryState {
+    NotSent, Sent, SendFailed
+  }
+
+  enum ReturnTo {
+    NoReturnTo, OAuthAuthorize, IdpAccount
+  }
+
+  enum Outcome {
+    Idle,
+    ValidationError,
+    CheckEmailRedirect,
+    SendError,
+    VerifiedRedirectCallback,
+    TokenRejected,
+    CallbackRedirectedToTarget,
+    CallbackRedirectedToAccount,
+    CallbackUnauthenticatedRedirect
+  }
+
+  state {
+    token_state: TokenState,
+    delivery: DeliveryState,
+    idp_session: Bool,
+    return_to: ReturnTo,
+    last_outcome: Outcome
+  }
+
+  init {
+    token_state = NoToken
+    delivery = NotSent
+    idp_session = false
+    return_to = NoReturnTo
+    last_outcome = Idle
+  }
+
+  @requirement("REQ-ML-001", "Visiting /login sets or clears identity_provider_login_return_to based on OAuth params or preserve_return_to")
+  action visit_login(target: ReturnTo) {
+    requires not idp_session
+    return_to = target
+    last_outcome = Idle
+    ensures return_to == target
+  }
+
+  @requirement("REQ-ML-002", "Submitting an empty email is rejected client-side without issuing a token or sending email")
+  action submit_empty_email() {
+    requires not idp_session
+    last_outcome = ValidationError
+    ensures last_outcome == ValidationError
+  }
+
+  @requirement("REQ-ML-003", "Valid email submission issues a single-use token, sends via EmailSender, and redirects to /login/check-email")
+  action request_magic_link_success() {
+    requires not idp_session
+    token_state = IssuedValid
+    delivery = Sent
+    last_outcome = CheckEmailRedirect
+    ensures token_state == IssuedValid and delivery == Sent and last_outcome == CheckEmailRedirect
+  }
+
+  @requirement("REQ-ML-004", "Email delivery failure does not leave a usable verified session and reports an error on /login")
+  action request_magic_link_send_failure() {
+    requires not idp_session
+    token_state = NoToken
+    delivery = SendFailed
+    last_outcome = SendError
+    ensures delivery == SendFailed and last_outcome == SendError
+  }
+
+  @requirement("REQ-ML-005", "An unconsumed Magic Link token expires after the 10-minute Better Auth default window")
+  action token_expires() {
+    requires token_state == IssuedValid
+    token_state = Expired
+    last_outcome = Idle
+    ensures token_state == Expired
+  }
+
+  @requirement("REQ-ML-006", "Verifying a valid unconsumed token creates an IdP session, marks the token consumed, and redirects to /login/callback")
+  action verify_magic_link_success() {
+    requires token_state == IssuedValid
+    requires delivery == Sent
+    token_state = Consumed
+    idp_session = true
+    last_outcome = VerifiedRedirectCallback
+    ensures token_state == Consumed and idp_session and last_outcome == VerifiedRedirectCallback
+  }
+
+  @requirement("REQ-ML-007", "Replaying a consumed token or presenting an expired/missing token is rejected without creating a session")
+  action verify_magic_link_rejected() {
+    requires token_state != IssuedValid
+    last_outcome = TokenRejected
+    ensures last_outcome == TokenRejected
+  }
+
+  @requirement("REQ-ML-008", "GET /login/callback with an active IdP session consumes return_to and redirects to the stored target or /app/account")
+  action complete_login_callback_with_target() {
+    requires idp_session
+    requires return_to != NoReturnTo
+    return_to = NoReturnTo
+    last_outcome = CallbackRedirectedToTarget
+    ensures return_to == NoReturnTo and last_outcome == CallbackRedirectedToTarget
+  }
+
+  @requirement("REQ-ML-009", "GET /login/callback with an active IdP session and no return_to redirects to /app/account")
+  action complete_login_callback_default() {
+    requires idp_session
+    requires return_to == NoReturnTo
+    last_outcome = CallbackRedirectedToAccount
+    ensures return_to == NoReturnTo and last_outcome == CallbackRedirectedToAccount
+  }
+
+  @requirement("REQ-ML-010", "GET /login/callback without an active IdP session redirects back to /login")
+  action callback_unauthenticated() {
+    requires not idp_session
+    last_outcome = CallbackUnauthenticatedRedirect
+    ensures last_outcome == CallbackUnauthenticatedRedirect
+  }
+
+  @requirement("REQ-SEC-ML-001", "Successful Magic Link verification always consumes the token (single-use) and establishes an IdP session")
+  invariant VerificationConsumesTokenAndCreatesSession {
+    last_outcome == VerifiedRedirectCallback =>(token_state == Consumed and idp_session)
+  }
+
+  @requirement("REQ-SEC-ML-002", "Redirecting to /login/check-email only happens when a valid token was issued and email delivery succeeded")
+  invariant CheckEmailRequiresIssuedAndSentToken {
+    last_outcome == CheckEmailRedirect =>(token_state == IssuedValid and delivery == Sent)
+  }
+
+  @requirement("REQ-SEC-ML-003", "Token rejection only occurs when no valid unconsumed token is active")
+  invariant RejectionNeverRejectsValidToken {
+    last_outcome == TokenRejected => token_state != IssuedValid
+  }
+
+  @requirement("REQ-SEC-ML-004", "Completing /login/callback always requires an active IdP session and clears return_to")
+  invariant CallbackCompletionClearsReturnTo {
+    (last_outcome == CallbackRedirectedToTarget or last_outcome == CallbackRedirectedToAccount) =>(
+    idp_session and return_to == NoReturnTo
+    )
+  }
+
+  @requirement("REQ-ML-006", "End-to-end Magic Link verification and callback redirect to OAuth authorize is reachable")
+  reachable ReachCallbackToTarget {
+    last_outcome == CallbackRedirectedToTarget and idp_session
+  }
+
+  @requirement("REQ-ML-009", "End-to-end Magic Link login to default /app/account is reachable")
+  reachable ReachCallbackToAccount {
+    last_outcome == CallbackRedirectedToAccount and idp_session
+  }
+
+  @requirement("REQ-ML-007", "Replay rejection after token consumption is reachable")
+  reachable ReachReplayRejected {
+    last_outcome == TokenRejected and token_state == Consumed
+  }
+
+  @requirement("REQ-ML-005", "Expiry rejection is reachable")
+  reachable ReachExpiredRejected {
+    last_outcome == TokenRejected and token_state == Expired
+  }
+}
