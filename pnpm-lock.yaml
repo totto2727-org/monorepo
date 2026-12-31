@@ -1373,7 +1373,7 @@ packages:
     resolution: {integrity: sha512-3Belt6tdc8bPgAtbcmdtNJlirVoTmEb5e2gC94PnkwEW9jI6CAHUeoG85tjWP5WquqfavoMtMwiG4P926ZKKuQ==}
 
   '@jsr/maxim-mazurok__sax-ts@1.2.13':
-    resolution: {integrity: sha512-axPU3osMW2+w5vu8gXXS+HvvCfId3rsi5Fw4aMNluQDQQ8EmvckFpUaXGvUQw/9a+DrQiW5atFszMXeNblundw==, tarball: https://npm.jsr.io/~/11/@jsr/maxim-mazurok__sax-ts/1.2.13.tgz}
+    resolution: {integrity: sha512-qnT04qQp2Y0FRNkRWuJoyDd78gh6LmBryMPfJtqTSPId0htsPADJLlzLCq1OZ1fgENil/IfcXwNTVCCI1lNmcg==, tarball: https://npm.jsr.io/@jsr/maxim-mazurok__sax-ts/-/maxim-mazurok__sax-ts-1.2.13.tgz}
 
   '@jsr/mikaelporttila__rss@1.1.3':
     resolution: {integrity: sha512-pqFkQr+6CoaFo5QCThIjCZlhJigWiGo5RfiTz7QMgkVTwAiLmIrJP60BSnP9vdJKBU9oXCgWvRl6LYqYEYTwMA==, tarball: https://npm.jsr.io/~/11/@jsr/mikaelporttila__rss/1.1.3.tgz}
