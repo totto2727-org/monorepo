@@ -2,6 +2,10 @@ name: Setup Nix
 description: Install Determinate Nix, configure an optional read-only Cloudflare Access binary cache, and prepare the development shell.
 
 inputs:
+  magic-nix-cache:
+    description: Enable Magic Nix Cache using GitHub Actions cache. Set to 'false' to skip.
+    required: false
+    default: 'true'
   cf-access-client-id:
     description: Optional read-only Cloudflare Access service token client ID. Pass a GitHub secret.
     required: false
@@ -34,6 +38,7 @@ runs:
       uses: DeterminateSystems/determinate-nix-action@v3.24.5
 
     - name: Enable Magic Nix Cache
+      if: ${{ inputs.magic-nix-cache == 'true' }}
       uses: DeterminateSystems/magic-nix-cache-action@v15
       with:
         use-flakehub: false

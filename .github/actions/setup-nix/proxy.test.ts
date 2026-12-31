@@ -1005,3 +1005,29 @@ describe('setup-nix configure-cache.py', () => {
     expect(readdirSync(earlyExitDir)).not.toContain('nix.conf')
   })
 })
+
+describe('setup-nix action.yaml', () => {
+  const actionYaml = readFileSync(path.join(ACTION_DIR, 'action.yaml'), 'utf-8')
+
+  it('defines magic-nix-cache with default true and guards the Magic Nix Cache step', () => {
+    expect(actionYaml).toMatch(
+      /^\s{2}magic-nix-cache:\n(?:\s{4}[^\n]+\n)*?\s{4}required:\s*false\n\s{4}default:\s*'true'$/mu,
+    )
+    expect(actionYaml).toMatch(
+      /^\s{4}- name: Enable Magic Nix Cache\n\s{6}if:\s*\$\{\{\s*inputs\.magic-nix-cache == 'true'\s*\}\}\n\s{6}uses:\s*DeterminateSystems\/magic-nix-cache-action@v15$/mu,
+    )
+  })
+
+  it('preserves read-only Cloudflare Access defaults and excludes legacy netrc inputs', () => {
+    expect(actionYaml).toMatch(
+      /^\s{2}cache-url:\n(?:\s{4}[^\n]+\n)*?\s{4}default:\s*'https:\/\/nix-cache-ci-read\.totto2727\.dev'$/mu,
+    )
+    expect(actionYaml).toMatch(
+      /^\s{2}cache-public-key:\n(?:\s{4}[^\n]+\n)*?\s{4}default:\s*'nix-cache-api\.totto2727\.dev-1:bco\+oOXwgurv\+5TXGTPIav32rzxlDYyr6Xa5tCUurJM='$/mu,
+    )
+    expect(actionYaml).toMatch(/^\s{2}cf-access-client-id:\n(?:\s{4}[^\n]+\n)*?\s{4}default:\s*''$/mu)
+    expect(actionYaml).toMatch(/^\s{2}cf-access-client-secret:\n(?:\s{4}[^\n]+\n)*?\s{4}default:\s*''$/mu)
+    expect(actionYaml).not.toContain('cache-username')
+    expect(actionYaml).not.toContain('cache-password')
+  })
+})

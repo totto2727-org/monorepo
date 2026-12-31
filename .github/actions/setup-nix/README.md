@@ -1,6 +1,6 @@
 # Setup Nix
 
-Install Determinate Nix, enable Magic Nix Cache, configure an optional read-only Cloudflare Access binary cache, and prepare a development shell.
+Install Determinate Nix, optionally enable Magic Nix Cache, configure an optional read-only Cloudflare Access binary cache, and prepare a development shell.
 This guide serves action users who maintain GitHub workflows.
 The cache helper and loopback proxy use Python 3 and its standard library only.
 They do not need Node.js, Vite+, workspace dependencies, or a development shell.
@@ -18,11 +18,24 @@ GitHub-hosted Linux and macOS runners provide Python 3.
 ```
 
 Pin the action to a reviewed commit SHA.
+Set `magic-nix-cache: 'false'` to skip `DeterminateSystems/magic-nix-cache-action` (for example, in repositories that exceed GitHub Actions' 10 GiB cache limit and encounter HTTP 418 errors) and rely on the read-only Cloudflare Access binary cache:
+
+```yaml
+- uses: actions/checkout@v7.0.1
+- uses: totto2727-org/monorepo/.github/actions/setup-nix@<commit-sha>
+  with:
+    magic-nix-cache: 'false'
+    cf-access-client-id: ${{ secrets.NIX_CACHE_READ_CF_ACCESS_CLIENT_ID }}
+    cf-access-client-secret: ${{ secrets.NIX_CACHE_READ_CF_ACCESS_CLIENT_SECRET }}
+    prepare-dev-shell: 'false'
+```
+
 Leave `cf-access-client-id` and `cf-access-client-secret` empty to skip private cache configuration and keep the default Magic Nix Cache behavior.
 On untrusted fork pull requests where repository secrets evaluate to empty strings, the helper performs a clean no-op without starting a proxy or editing `nix.conf`.
 
 | Input                     | Default                                                                      | Purpose                                                                                  |
 | ------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `magic-nix-cache`         | `'true'`                                                                     | Enable Magic Nix Cache using GitHub Actions cache. Set to `'false'` to skip.             |
 | `cf-access-client-id`     | Empty                                                                        | Read-only Cloudflare Access service token client ID. Requires `cf-access-client-secret`. |
 | `cf-access-client-secret` | Empty                                                                        | Read-only Cloudflare Access service token client secret. Pass a GitHub secret.           |
 | `cache-url`               | `https://nix-cache-ci-read.totto2727.dev`                                    | HTTPS read-only binary cache URL protected by Cloudflare Access.                         |
@@ -50,7 +63,8 @@ Upstream `Authorization`, `CF-Access-*`, `Set-Cookie`, and hop-by-hop response h
 
 ## Configuration and runtime requirements
 
-The action runs cache configuration **after Magic Nix Cache and before development-shell preparation**.
+The action runs cache configuration **after Magic Nix Cache (when enabled) and before development-shell preparation**.
+Setting `magic-nix-cache: 'false'` skips `DeterminateSystems/magic-nix-cache-action`.
 It appends:
 
 - `extra-substituters = http://127.0.0.1:<port>`
