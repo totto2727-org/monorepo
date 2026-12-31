@@ -1,23 +1,23 @@
 name: Setup Nix
-description: Install Determinate Nix, cache store paths, and prepare the development shell.
+description: Install Determinate Nix, configure an optional read-only Cloudflare Access binary cache, and prepare the development shell.
 
 inputs:
+  cf-access-client-id:
+    description: Optional read-only Cloudflare Access service token client ID. Pass a GitHub secret.
+    required: false
+    default: ''
+  cf-access-client-secret:
+    description: Optional read-only Cloudflare Access service token client secret. Pass a GitHub secret.
+    required: false
+    default: ''
   cache-url:
-    description: HTTPS binary cache URL. Leave all cache inputs empty to disable configuration.
+    description: HTTPS read-only binary cache URL protected by Cloudflare Access.
     required: false
-    default: ''
+    default: 'https://nix-cache-ci-read.totto2727.dev'
   cache-public-key:
-    description: Cache signing public key in name:base64 format. Required with cache-url.
+    description: Cache signing public key in name:base64 format.
     required: false
-    default: ''
-  cache-username:
-    description: Optional HTTP Basic authentication username. Requires cache-password.
-    required: false
-    default: ''
-  cache-password:
-    description: Optional HTTP Basic authentication password. Pass a GitHub secret.
-    required: false
-    default: ''
+    default: 'nix-cache-api.totto2727.dev-1:bco+oOXwgurv+5TXGTPIav32rzxlDYyr6Xa5tCUurJM='
   prepare-dev-shell:
     description: Prepare the development shell. Disable for jobs that only need Nix itself.
     required: false
@@ -44,10 +44,11 @@ runs:
       env:
         CACHE_URL: ${{ inputs.cache-url }}
         CACHE_PUBLIC_KEY: ${{ inputs.cache-public-key }}
-        CACHE_USERNAME: ${{ inputs.cache-username }}
-        CACHE_PASSWORD: ${{ inputs.cache-password }}
+        CF_ACCESS_CLIENT_ID: ${{ inputs.cf-access-client-id }}
+        CF_ACCESS_CLIENT_SECRET: ${{ inputs.cf-access-client-secret }}
       run: |
         set +x
+        set -euo pipefail
         python3 "$GITHUB_ACTION_PATH/configure-cache.py"
 
     - name: Prepare Nix development shell

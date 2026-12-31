@@ -31,7 +31,7 @@ Vite+, Node.js, pnpm, Bun, and Deno are not installed or wrapped by Nix. CI uses
 
 ## Shared GitHub Actions
 
-- [setup-nix](.github/actions/setup-nix/README.md): Installs Nix with binary-cache and private netrc support.
+- [setup-nix](.github/actions/setup-nix/README.md): Installs Nix with optional read-only Cloudflare Access binary-cache support through a local loopback proxy.
 - [setup-rust](.github/actions/setup-rust/README.md): Installs a Rust toolchain via `rustup` with Cargo caching.
 - [setup-fsl](.github/actions/setup-fsl/README.md): Installs `fslc` and `fslc-lsp` (`--no-skill`) onto `GITHUB_PATH`.
 - [setup-fsl-testgen](.github/actions/setup-fsl-testgen/README.md): Installs `fsl-testgen` from `ymm-oss/fsl-testgen` with Cargo.
