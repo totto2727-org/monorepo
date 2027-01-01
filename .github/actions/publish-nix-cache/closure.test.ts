@@ -317,7 +317,39 @@ describe('publish-nix-cache closure filter and batched copy helper', () => {
       JSON.stringify({ [STORE_A]: { signatures: [], storeDir: '/tmp/store' } }),
     ]
 
-    for (const rawInput of invalidInputs) {
+    const script = [
+      'import importlib.util, json, sys',
+      'spec = importlib.util.spec_from_file_location("closure_mod", sys.argv[1])',
+      'mod = importlib.util.module_from_spec(spec)',
+      'sys.modules[spec.name] = mod',
+      'spec.loader.exec_module(mod)',
+      'cases = json.load(sys.stdin)',
+      'for raw_input in cases:',
+      '    try:',
+      '        mod.filter_closure_json(raw_input)',
+      '    except ValueError as exc:',
+      '        assert str(exc), f"empty ValueError message for {raw_input!r}"',
+      '    else:',
+      '        raise AssertionError(f"expected ValueError for {raw_input!r}")',
+    ].join('\n')
+
+    const result = spawnSync('python3', ['-c', script, CLOSURE_SCRIPT], {
+      encoding: 'utf-8',
+      input: JSON.stringify(invalidInputs),
+    })
+
+    expect(result.stderr).toBe('')
+    expect(result.status).toBe(0)
+  })
+
+  it('exits 1 with ::error:: and empty stdout on invalid CLI filter input', () => {
+    const cliInvalidInputs = [
+      '{not-json',
+      JSON.stringify({ [STORE_A]: null }),
+      JSON.stringify([{ path: '/tmp/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-alpha', signatures: [] }]),
+    ]
+
+    for (const rawInput of cliInvalidInputs) {
       const result = runClosure(['filter'], { input: rawInput })
       expect(result.status, rawInput).toBe(1)
       expect(result.stderr, rawInput).toContain('::error::')
