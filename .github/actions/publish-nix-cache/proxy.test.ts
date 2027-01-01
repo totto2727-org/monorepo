@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
@@ -457,7 +457,7 @@ describe('publish-nix-cache loopback proxy', () => {
     expect(proxy.stderr()).not.toContain(TEST_CLIENT_ID)
   })
 
-  it('rejects invalid cache-url values at startup without leaking credentials', async () => {
+  it('rejects invalid cache-url values at startup without leaking credentials', () => {
     const invalidUrls = [
       '',
       'http://nix-cache-ci.totto2727.dev',
@@ -468,7 +468,54 @@ describe('publish-nix-cache loopback proxy', () => {
       'https://nix-cache-ci.totto2727.dev\r\nX-Injected: 1',
     ]
 
-    for (const invalidUrl of invalidUrls) {
+    const script = [
+      'import contextlib, importlib.util, io, json, os, sys',
+      'spec = importlib.util.spec_from_file_location("publish_nix_cache_proxy_invalid", sys.argv[1])',
+      'mod = importlib.util.module_from_spec(spec)',
+      'sys.modules[spec.name] = mod',
+      'spec.loader.exec_module(mod)',
+      'data = json.load(sys.stdin)',
+      'client_id = data["clientId"]',
+      'client_secret = data["clientSecret"]',
+      'orig_env = dict(os.environ)',
+      'for invalid_url in data["urls"]:',
+      '    out_buf = io.StringIO()',
+      '    err_buf = io.StringIO()',
+      '    try:',
+      '        os.environ.clear()',
+      '        os.environ.update(orig_env)',
+      '        os.environ["CF_ACCESS_CLIENT_ID"] = client_id',
+      '        os.environ["CF_ACCESS_CLIENT_SECRET"] = client_secret',
+      '        os.environ["NIX_CACHE_URL"] = invalid_url',
+      '        with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):',
+      '            rc = mod.main([])',
+      '    finally:',
+      '        os.environ.clear()',
+      '        os.environ.update(orig_env)',
+      '    out = out_buf.getvalue()',
+      '    err = err_buf.getvalue()',
+      '    assert rc == 1, f"expected exit 1 for {invalid_url!r}, got {rc}"',
+      '    assert "::error::" in err, f"missing ::error:: for {invalid_url!r}"',
+      '    assert client_secret not in out and client_secret not in err, f"leaked secret for {invalid_url!r}"',
+      '    assert client_id not in out and client_id not in err, f"leaked client id for {invalid_url!r}"',
+    ].join('\n')
+
+    const result = spawnSync('python3', ['-c', script, PROXY_SCRIPT], {
+      encoding: 'utf-8',
+      input: JSON.stringify({
+        clientId: TEST_CLIENT_ID,
+        clientSecret: TEST_CLIENT_SECRET,
+        urls: invalidUrls,
+      }),
+    })
+    expect(result.stderr).toBe('')
+    expect(result.status).toBe(0)
+  })
+
+  it('exits 1 without leaking credentials via CLI for invalid cache-url values', async () => {
+    const cliUrls = ['http://nix-cache-ci.totto2727.dev', 'https://nix-cache-ci.totto2727.dev\r\nX-Injected: 1']
+
+    for (const invalidUrl of cliUrls) {
       const proc = spawn('python3', [PROXY_SCRIPT], {
         env: {
           ...process.env,
@@ -489,8 +536,11 @@ describe('publish-nix-cache loopback proxy', () => {
       const exitArgs: unknown[] = await once(proc, 'exit')
 
       expect(exitArgs[0]).toBe(1)
+      expect(stderr).toContain('::error::')
       expect(stdout).not.toContain(TEST_CLIENT_SECRET)
       expect(stderr).not.toContain(TEST_CLIENT_SECRET)
+      expect(stdout).not.toContain(TEST_CLIENT_ID)
+      expect(stderr).not.toContain(TEST_CLIENT_ID)
     }
   })
 
