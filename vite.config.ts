@@ -1,6 +1,7 @@
 import { generateIgnorePatterns } from '@totto2727/gitignore-patterns'
 import core from 'ultracite/oxlint/core'
 import { defineConfig } from 'vite-plus'
+import { configDefaults } from 'vitest/config'
 
 import oxlintPluginPreset from './js/package/oxlint-plugin/src/preset.ts'
 
@@ -93,6 +94,9 @@ export default defineConfig({
         command: '',
         dependsOn: ['js:test'],
       },
+      'test:e2e': {
+        command: 'vp test run --config vitest.e2e.config.ts',
+      },
       'w:build': {
         command: 'vp run -r build',
         dependsOn: ['w:setup'],
@@ -118,6 +122,7 @@ export default defineConfig({
     '*': 'treefmt',
   },
   test: {
-    include: ['js/**/*.{test,spec}.{ts,tsx}', '.github/actions/**/*.test.ts'],
+    exclude: [...configDefaults.exclude, '**/*.e2e.test.{ts,tsx}'],
+    include: ['js/**/*.{test,spec}.{ts,tsx}'],
   },
 })
