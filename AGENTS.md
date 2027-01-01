@@ -9,7 +9,8 @@ Run all commands from the repository root unless noted otherwise. Never use `npx
 | Command                                               | Scope                                                                |
 | ----------------------------------------------------- | -------------------------------------------------------------------- |
 | `vp install --frozen-lockfile`                        | Install workspace dependencies                                       |
-| `vp run check` / `vp run fix` / `vp run test`         | Root JS format/lint/typecheck, auto-fix, tests                       |
+| `vp run check` / `vp run fix` / `vp run test`         | Root JS format/lint/typecheck, auto-fix, unit tests                  |
+| `vp run test:e2e`                                     | On-demand `.github/actions` and `js/` E2E tests (excluded from CI)   |
 | `vp run w:setup`                                      | Generate Wrangler/Kysely artifacts across packages                   |
 | `vp run w:check` / `vp run w:build` / `vp run w:test` | Run package-level tasks across workspace                             |
 | `vp run ci`                                           | Full CI (`w:setup` -> `w:check`, `w:test`, `w:build`)                |

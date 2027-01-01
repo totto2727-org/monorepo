@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
@@ -651,7 +651,7 @@ describe('setup-nix read-only loopback proxy', () => {
     execFileSync('python3', ['-c', fallbackScript, PROXY_SCRIPT, upstream.certPath], { stdio: 'pipe' })
   })
 
-  it('rejects invalid CACHE_URL and CTL credentials at proxy startup without leaking secrets', async () => {
+  it('rejects invalid CACHE_URL and CTL credentials at proxy startup without leaking secrets', () => {
     const invalidEnvs: Record<string, string>[] = [
       { CACHE_URL: '' },
       { CACHE_URL: 'http://nix-cache-ci-read.totto2727.dev' },
@@ -671,13 +671,67 @@ describe('setup-nix read-only loopback proxy', () => {
       },
     ]
 
-    for (const override of invalidEnvs) {
+    const script = [
+      'import contextlib, importlib.util, io, json, os, sys',
+      'spec = importlib.util.spec_from_file_location("setup_nix_proxy_invalid", sys.argv[1])',
+      'mod = importlib.util.module_from_spec(spec)',
+      'sys.modules[spec.name] = mod',
+      'spec.loader.exec_module(mod)',
+      'data = json.load(sys.stdin)',
+      'client_id = data["clientId"]',
+      'client_secret = data["clientSecret"]',
+      'orig_env = dict(os.environ)',
+      'for override in data["cases"]:',
+      '    out_buf = io.StringIO()',
+      '    err_buf = io.StringIO()',
+      '    try:',
+      '        os.environ.clear()',
+      '        os.environ.update(orig_env)',
+      '        os.environ["CF_ACCESS_CLIENT_ID"] = client_id',
+      '        os.environ["CF_ACCESS_CLIENT_SECRET"] = client_secret',
+      '        os.environ.update(override)',
+      '        with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):',
+      '            rc = mod.main([])',
+      '    finally:',
+      '        os.environ.clear()',
+      '        os.environ.update(orig_env)',
+      '    out = out_buf.getvalue()',
+      '    err = err_buf.getvalue()',
+      '    assert rc == 1, f"expected exit 1 for {override!r}, got {rc}"',
+      '    assert "::error::" in err, f"missing ::error:: for {override!r}"',
+      '    assert client_secret not in out and client_secret not in err, f"leaked secret for {override!r}"',
+      '    assert client_id not in out and client_id not in err, f"leaked client id for {override!r}"',
+    ].join('\n')
+
+    const result = spawnSync('python3', ['-c', script, PROXY_SCRIPT], {
+      encoding: 'utf-8',
+      input: JSON.stringify({
+        cases: invalidEnvs,
+        clientId: TEST_CLIENT_ID,
+        clientSecret: TEST_CLIENT_SECRET,
+      }),
+    })
+    expect(result.stderr).toBe('')
+    expect(result.status).toBe(0)
+  })
+
+  it('exits 1 without leaking secrets via CLI for invalid proxy startup env', async () => {
+    const cliCases: Record<string, string>[] = [
+      { CACHE_URL: 'http://nix-cache-ci-read.totto2727.dev' },
+      {
+        CACHE_URL: `https://127.0.0.1:${upstream.port}`,
+        CF_ACCESS_CLIENT_SECRET: `${TEST_CLIENT_SECRET}\r`,
+      },
+    ]
+
+    for (const override of cliCases) {
       const result = await runPythonScript(PROXY_SCRIPT, {
         CF_ACCESS_CLIENT_ID: TEST_CLIENT_ID,
         CF_ACCESS_CLIENT_SECRET: TEST_CLIENT_SECRET,
         ...override,
       })
       expect(result.code).toBe(1)
+      expect(result.stderr).toContain('::error::')
       expect(result.stdout).not.toContain(TEST_CLIENT_SECRET)
       expect(result.stderr).not.toContain(TEST_CLIENT_SECRET)
       expect(result.stdout).not.toContain(TEST_CLIENT_ID)
@@ -788,7 +842,7 @@ describe('setup-nix configure-cache.py', () => {
     }
   })
 
-  it('rejects invalid CACHE_URL, CACHE_PUBLIC_KEY, and CTL credentials without leaking secrets', async () => {
+  it('rejects invalid CACHE_URL, CACHE_PUBLIC_KEY, and CTL credentials without leaking secrets', () => {
     const invalidCases: Record<string, string>[] = [
       { CACHE_URL: 'http://nix-cache-ci-read.totto2727.dev' },
       { CACHE_URL: '' },
@@ -808,8 +862,79 @@ describe('setup-nix configure-cache.py', () => {
       { CF_ACCESS_CLIENT_SECRET: `${TEST_CLIENT_SECRET}\r` },
     ]
 
-    for (const override of invalidCases) {
-      const caseDir = mkdtempSync(path.join(workDir, 'invalid-'))
+    const script = [
+      'import contextlib, importlib.util, io, json, os, sys, tempfile',
+      'spec = importlib.util.spec_from_file_location("setup_nix_configure_invalid", sys.argv[1])',
+      'mod = importlib.util.module_from_spec(spec)',
+      'sys.modules[spec.name] = mod',
+      'spec.loader.exec_module(mod)',
+      'data = json.load(sys.stdin)',
+      'base_env = data["baseEnv"]',
+      'client_id = data["clientId"]',
+      'client_secret = data["clientSecret"]',
+      'work_dir = data["workDir"]',
+      'orig_env = dict(os.environ)',
+      'for override in data["cases"]:',
+      '    case_dir = tempfile.mkdtemp(prefix="invalid-", dir=work_dir)',
+      '    runner_temp = os.path.join(case_dir, "runner-temp")',
+      '    home_dir = os.path.join(case_dir, "home")',
+      '    os.mkdir(runner_temp)',
+      '    os.mkdir(home_dir)',
+      '    out_buf = io.StringIO()',
+      '    err_buf = io.StringIO()',
+      '    try:',
+      '        os.environ.clear()',
+      '        os.environ.update(orig_env)',
+      '        os.environ.pop("NIX_USER_CONF_FILES", None)',
+      '        os.environ.pop("XDG_CONFIG_HOME", None)',
+      '        os.environ.update(base_env)',
+      '        os.environ["HOME"] = home_dir',
+      '        os.environ["RUNNER_TEMP"] = runner_temp',
+      '        os.environ.update(override)',
+      '        with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):',
+      '            rc = mod.main()',
+      '    finally:',
+      '        os.environ.clear()',
+      '        os.environ.update(orig_env)',
+      '    out = out_buf.getvalue()',
+      '    err = err_buf.getvalue()',
+      '    assert rc == 1, f"expected exit 1 for {override!r}, got {rc}"',
+      '    assert "::error::" in err, f"missing ::error:: for {override!r}"',
+      '    assert client_id not in out and client_id not in err, f"leaked client id for {override!r}"',
+      '    assert client_secret not in out and client_secret not in err, f"leaked secret for {override!r}"',
+      '    assert os.listdir(runner_temp) == [], f"runner_temp not empty for {override!r}"',
+      '    assert ".config" not in os.listdir(home_dir), f".config created for {override!r}"',
+    ].join('\n')
+
+    const result = spawnSync('python3', ['-c', script, CONFIGURE_SCRIPT], {
+      encoding: 'utf-8',
+      input: JSON.stringify({
+        baseEnv: {
+          CACHE_PUBLIC_KEY: TEST_PUBLIC_KEY,
+          CACHE_URL: `https://127.0.0.1:${upstream.port}`,
+          CF_ACCESS_CLIENT_ID: TEST_CLIENT_ID,
+          CF_ACCESS_CLIENT_SECRET: TEST_CLIENT_SECRET,
+          SSL_CERT_FILE: upstream.certPath,
+        },
+        cases: invalidCases,
+        clientId: TEST_CLIENT_ID,
+        clientSecret: TEST_CLIENT_SECRET,
+        workDir,
+      }),
+    })
+    expect(result.stderr).toBe('')
+    expect(result.status).toBe(0)
+  })
+
+  it('exits 1 without leaking secrets or touching disk via CLI for invalid configure-cache inputs', async () => {
+    const cliCases: Record<string, string>[] = [
+      { CACHE_URL: 'https://nix-cache-ci-read.totto2727.dev\nextra-substituters = evil' },
+      { CACHE_PUBLIC_KEY: `${TEST_PUBLIC_KEY}\nextra-trusted-users = *` },
+      { CF_ACCESS_CLIENT_SECRET: `${TEST_CLIENT_SECRET}\r` },
+    ]
+
+    for (const override of cliCases) {
+      const caseDir = mkdtempSync(path.join(workDir, 'invalid-cli-'))
       const runnerTemp = path.join(caseDir, 'runner-temp')
       const homeDir = path.join(caseDir, 'home')
       mkdirSync(runnerTemp)
@@ -841,40 +966,39 @@ describe('setup-nix configure-cache.py', () => {
     }
   })
 
-  it('spawns detached proxy, writes mode-0700 dir/0600 PID without secrets, and resolves nix.conf precedence', async () => {
-    const cases: {
-      env: (caseDir: string) => Record<string, string>
-      expectedConf: (caseDir: string) => string
-      name: string
-      setup?: (caseDir: string) => void
-    }[] = [
-      {
-        env: (caseDir) => ({
-          NIX_USER_CONF_FILES: `${path.join(caseDir, 'first.conf')}:${path.join(caseDir, 'last.conf')}`,
-        }),
-        expectedConf: (caseDir) => path.join(caseDir, 'last.conf'),
-        name: 'NIX_USER_CONF_FILES last entry',
-        setup: (caseDir) => {
-          writeFileSync(path.join(caseDir, 'last.conf'), 'warn-dirty = false\n')
-        },
+  it.each<{
+    env: (caseDir: string) => Record<string, string>
+    expectedConf: (caseDir: string) => string
+    name: string
+    setup?: (caseDir: string) => void
+  }>([
+    {
+      env: (caseDir) => ({
+        NIX_USER_CONF_FILES: `${path.join(caseDir, 'first.conf')}:${path.join(caseDir, 'last.conf')}`,
+      }),
+      expectedConf: (caseDir) => path.join(caseDir, 'last.conf'),
+      name: 'NIX_USER_CONF_FILES last entry',
+      setup: (caseDir) => {
+        writeFileSync(path.join(caseDir, 'last.conf'), 'warn-dirty = false\n')
       },
-      {
-        env: (caseDir) => ({
-          XDG_CONFIG_HOME: path.join(caseDir, 'xdg'),
-        }),
-        expectedConf: (caseDir) => path.join(caseDir, 'xdg', 'nix', 'nix.conf'),
-        name: 'XDG_CONFIG_HOME',
-      },
-      {
-        env: (caseDir) => ({
-          HOME: path.join(caseDir, 'home'),
-        }),
-        expectedConf: (caseDir) => path.join(caseDir, 'home', '.config', 'nix', 'nix.conf'),
-        name: 'HOME fallback',
-      },
-    ]
-
-    for (const testCase of cases) {
+    },
+    {
+      env: (caseDir) => ({
+        XDG_CONFIG_HOME: path.join(caseDir, 'xdg'),
+      }),
+      expectedConf: (caseDir) => path.join(caseDir, 'xdg', 'nix', 'nix.conf'),
+      name: 'XDG_CONFIG_HOME',
+    },
+    {
+      env: (caseDir) => ({
+        HOME: path.join(caseDir, 'home'),
+      }),
+      expectedConf: (caseDir) => path.join(caseDir, 'home', '.config', 'nix', 'nix.conf'),
+      name: 'HOME fallback',
+    },
+  ])(
+    'spawns detached proxy, writes mode-0700 dir/0600 PID without secrets, and resolves nix.conf precedence ($name)',
+    async (testCase) => {
       const caseDir = mkdtempSync(path.join(workDir, 'start-'))
       const runnerTemp = path.join(caseDir, 'runner-temp')
       mkdirSync(runnerTemp)
@@ -954,10 +1078,10 @@ describe('setup-nix configure-cache.py', () => {
           expect(isProcessAlive(spawnedPid)).toBe(false)
         }
       }
-    }
-  })
+    },
+  )
 
-  it('cleans up spawned proxy and temp directory when nix.conf write fails or proxy exits early', async () => {
+  it('cleans up spawned proxy and temp directory when nix.conf write fails', async () => {
     const unwritableDir = mkdtempSync(path.join(workDir, 'unwritable-'))
     const runnerTemp1 = path.join(unwritableDir, 'runner-temp')
     const confIsDir = path.join(unwritableDir, 'nix.conf')
@@ -980,7 +1104,9 @@ describe('setup-nix configure-cache.py', () => {
     expect(writeFailure.code).toBe(1)
     expect(writeFailure.stderr).toContain('::error::')
     expect(readdirSync(runnerTemp1)).toEqual([])
+  })
 
+  it('cleans up temp directory when proxy exits early', async () => {
     const earlyExitDir = mkdtempSync(path.join(workDir, 'early-exit-'))
     const runnerTemp2 = path.join(earlyExitDir, 'runner-temp')
     const confPath2 = path.join(earlyExitDir, 'nix.conf')
