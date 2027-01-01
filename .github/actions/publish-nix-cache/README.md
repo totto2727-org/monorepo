@@ -1,8 +1,8 @@
 # Publish Nix cache
 
-Build one Nix installable and upload its output closure with `nix copy` to a Cloudflare Access-protected HTTPS binary cache.
+Build one Nix installable, exclude store paths already signed by `cache.nixos.org-1:`, and upload the remaining paths with `nix copy --no-recursive` to a Cloudflare Access-protected HTTPS binary cache.
 An existing build is reused when its store paths are available.
-The action starts a local loopback proxy on `127.0.0.1` that injects Cloudflare Access service token headers, runs `nix copy` through it, and terminates the proxy on exit.
+When any uncached paths remain, the action starts a local loopback proxy on `127.0.0.1` that injects Cloudflare Access service token headers, runs batched `nix copy --no-recursive` calls through it, and terminates the proxy on exit.
 Install Nix and check out the target repository before calling this action.
 
 ## Usage
@@ -37,5 +37,13 @@ Build platform-specific targets on a runner that can build that platform, or con
 `cache-url` must use `https://` with a non-empty host and no userinfo, query string, or fragment.
 Signing is handled server-side by the cache endpoint; the action does not sign store paths locally.
 Credentials are read strictly from environment variables inside the loopback proxy and are never passed as command-line arguments or logged.
+
+## Closure filtering
+
+After `nix build --no-link`, the action inspects the runtime closure with `nix path-info --recursive --json` and filters it through `closure.py`.
+Every store path with a signature starting with `cache.nixos.org-1:` is skipped so upstream NixOS cache paths are never uploaded to the private cache; this filtering is always enabled with no toggle input.
+Paths with no signatures or only non-`cache.nixos.org-1:` signatures are deduplicated, sorted, and uploaded in batches of 200 using `nix copy --no-recursive`.
+If every store path in the closure is already signed by `cache.nixos.org-1:`, the action logs the closure count and exits `0` without starting `proxy.py` or invoking `nix copy`.
+Malformed JSON, missing or `null` entries, invalid entries, or non-`/nix/store/...` paths fail closed before starting the proxy.
 
 See the Nix reference for [`nix copy`](https://nix.dev/manual/nix/stable/command-ref/new-cli/nix3-copy).

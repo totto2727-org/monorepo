@@ -40,9 +40,12 @@ runs:
           exit 1
         fi
 
-        nix build --no-link "$NIX_INSTALLABLE"
+        nix build --no-link -- "$NIX_INSTALLABLE"
 
         tmp_dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/publish-nix-cache.XXXXXX")
+        chmod 700 "$tmp_dir"
+        path_info_file="$tmp_dir/path-info.json"
+        filtered_paths_file="$tmp_dir/filtered-paths.nul"
         ready_file="$tmp_dir/port"
         proxy_pid=""
 
@@ -54,6 +57,15 @@ runs:
           rm -rf "$tmp_dir"
         }
         trap cleanup EXIT
+
+        nix path-info --recursive --json -- "$NIX_INSTALLABLE" > "$path_info_file"
+        python3 "$GITHUB_ACTION_PATH/closure.py" filter \
+          --input "$path_info_file" \
+          --output "$filtered_paths_file"
+
+        if [[ ! -s "$filtered_paths_file" ]]; then
+          exit 0
+        fi
 
         python3 "$GITHUB_ACTION_PATH/proxy.py" --ready-file "$ready_file" &
         proxy_pid=$!
@@ -76,4 +88,6 @@ runs:
           exit 1
         fi
 
-        nix copy --to "http://127.0.0.1:${port}?compression=${NIX_CACHE_COMPRESSION}" "$NIX_INSTALLABLE"
+        python3 "$GITHUB_ACTION_PATH/closure.py" copy \
+          --paths-file "$filtered_paths_file" \
+          --to "http://127.0.0.1:${port}?compression=${NIX_CACHE_COMPRESSION}"
